@@ -1,0 +1,29 @@
+product_id,title,category,brand,description,tags,price_vnd
+P001,Tai nghe khong day AirBeat,Am thanh,SoundNest,Tai nghe Bluetooth pin lau mic ro va hop sac nho gon,bluetooth|tai-nghe|khong-day|pin-lau,890000
+P002,Tai nghe chong on QuietGo,Am thanh,SoundNest,Tai nghe chup tai chong on chu dong am bass va dem tai mem,chong-on|tai-nghe|bluetooth|du-lich,1590000
+P003,Loa Bluetooth MiniBoom,Am thanh,WaveBox,Loa Bluetooth di dong chong nuoc am thanh noi luc va pin 12 gio,bluetooth|loa|chong-nuoc|di-dong,690000
+P004,Loa soundbar HomeCinema,Am thanh,WaveBox,Soundbar gia dinh am thanh van ro cong ket noi tivi va Bluetooth,soundbar|tivi|gia-dinh|bluetooth,2490000
+P005,Dien thoai Nova X5,Dien tu,Nova,Smartphone man hinh OLED camera sac nhanh va dung luong lon,dien-thoai|camera|oled|sac-nhanh,6990000
+P006,Dien thoai Nova Lite,Dien tu,Nova,Dien thoai pin ben camera chup anh dep va man hinh lon,dien-thoai|pin-ben|camera|man-hinh,4290000
+P007,May tinh bang StudyTab,Dien tu,PaperTech,May tinh bang nhe cho hoc tap doc sach va ghi chu voi but cam ung,may-tinh-bang|hoc-tap|doc-sach|but-cam-ung,5290000
+P008,Dong ho thong minh FitLoop,Thiet bi deo,MoveWell,Dong ho theo doi nhip tim giac ngu va buoc chan chong nuoc,dong-ho|theo-doi-suc-khoe|the-thao|chong-nuoc,1190000
+P009,Vong deo tay ActiveBand,Thiet bi deo,MoveWell,Vong deo tay theo doi van dong nhip tim va giac ngu pin lau,vong-deo|theo-doi-suc-khoe|the-thao|pin-lau,590000
+P010,Binh nuoc giu nhiet Trek,The thao,TrailKit,Binh nuoc inox giu nhiet mang di tap gym va leo nui,binh-nuoc|giu-nhiet|gym|leo-nui,320000
+P011,Tham yoga FlexMat,The thao,MoveWell,Tham yoga chong truot em va nhe de tap yoga tai nha,yoga|tham-tap|tap-luyen|chong-truot,450000
+P012,Balo chong nuoc CityPack,Phu kien,TrailKit,Balo laptop chong nuoc nhieu ngan phu hop di hoc va di lam,balo|laptop|chong-nuoc|di-lam,780000
+P013,Den ban hoc Focus,Noi that,LumaHome,Den ban LED anh sang dieu chinh duoc phu hop hoc tap va lam viec,den-ban|led|hoc-tap|lam-viec,410000
+P014,Ghe cong thai hoc ErgoSeat,Noi that,HomeForm,Ghe van phong cong thai hoc co tua lung va dieu chinh do cao,ghe|cong-thai-hoc|van-phong|lam-viec,2890000
+P015,Ban lam viec gon WorkDesk,Noi that,HomeForm,Ban lam viec nho gon bang go cong nghiep cho goc hoc tap,ban|lam-viec|hoc-tap|go,1690000
+P016,May xay sinh to FreshMix,Nha bep,DailyKitchen,May xay cong suat cao lam sinh to va xay hat voi binh de rua,may-xay|sinh-to|nha-bep|gia-dinh,990000
+P017,Am dun nuoc QuickBoil,Nha bep,DailyKitchen,Am dun nuoc sieu toc ruot inox tu dong ngat khi soi,am-dun|nuoc|inox|nha-bep,390000
+P018,Hop com giu nhiet LunchMate,Nha bep,DailyKitchen,Hop com giu nhiet nhieu ngan tien loi mang com di lam,hop-com|giu-nhiet|di-lam|tien-loi,520000
+P019,May pha ca phe BrewHome,Nha bep,DailyKitchen,May pha ca phe nho gon cho ca phe dam vi tai nha,ca-phe|may-pha|nha-bep|gia-dinh,1450000
+P020,Sua duong am AloeCare,Lam dep,AloeCare,Kem duong am chiet xuat nha dam cho da mem min su dung hang ngay,duong-am|cham-soc-da|nha-dam|duong-da,240000
+P021,Kem chong nang SunGuard,Lam dep,AloeCare,Kem chong nang bao ve da nhe mat dung hang ngay,chong-nang|cham-soc-da|bao-ve|duong-da,310000
+P022,May say toc AirStyle,Lam dep,GlowLab,May say toc nhieu muc nhiet lam kho nhanh va bao ve toc,may-say|cham-soc-toc|lam-dep|nhiet-do,750000
+P023,Sach lap trinh Python thuc hanh,Sach,OpenShelf,Sach huong dan lap trinh Python co ban qua bai tap thuc te,sach|python|lap-trinh|hoc-tap,280000
+P024,Tieu thuyet Mua Tren Pho,Sach,OpenShelf,Tieu thuyet tinh cam ve cuoc song do thi va hanh trinh truong thanh,tieu-thuyet|van-hoc|doc-sach|giai-tri,160000
+P025,Chuot khong day SilentClick,Phu kien,KeyWave,Chuot may tinh khong day click em pin lau dung cho hoc tap va van phong,chuot|khong-day|laptop|van-phong,390000
+P026,Ban phim co KeyPro,Phu kien,KeyWave,Ban phim co cam giac go tot cho game va lap trinh,ban-phim|game|lap-trinh|may-tinh,1290000
+P027,Camera an ninh HomeWatch,Thiet bi thong minh,HomeForm,Camera wifi trong nha co phat hien chuyen dong va xem tu xa,camera|wifi|an-ninh|gia-dinh,890000
+P028,May hut bui mini CleanGo,Thiet bi gia dung,DailyKitchen,May hut bui cam tay nho gon hut bui tren xe hoi va ban lam viec,may-hut-bui|ve-sinh|cam-tay|nha-cua,690000
