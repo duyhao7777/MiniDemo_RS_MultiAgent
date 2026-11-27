@@ -47,16 +47,24 @@ Chi tiết thành phần, luồng dữ liệu, hạn chế và sơ đồ: [docs/
 
 ## Phân vai nhóm 6 thành viên
 
-| Thành viên | Trách nhiệm | Đầu ra | Phụ thuộc |
-|---|---|---|---|
-| 1. Điều phối & kiến trúc | Chốt phạm vi, hợp đồng dữ liệu/agent, tích hợp luồng gợi ý | `agents/coordinator.py`, sơ đồ kiến trúc | Không |
-| 2. Dữ liệu & danh mục | Tạo catalog mẫu, kiểm tra schema và nguồn/license | `data/catalog.csv`, `data/README.md` | 1 |
-| 3. Profile & truy hồi | Chuyển lựa chọn thành truy vấn, vector hóa và tìm ứng viên | `agents/profile_agent.py`, `agents/catalog_agent.py` | 1, 2 |
-| 4. Xếp hạng & giải thích | Xếp thứ tự, tạo lý do gắn với sản phẩm | `agents/ranking_agent.py`, `agents/explanation_agent.py` | 2, 3 |
-| 5. Giao diện & tích hợp | Xây dựng demo Streamlit, trình bày kết quả và metric | `app.py` | 1, 3, 4 |
-| 6. QA, đánh giá & phát hành | Viết unit test, metric cơ bản, CI và hướng dẫn chạy | `tests/`, `.github/workflows/tests.yml`, README | 1-5 |
+Prototype ban đầu đã có thể chạy. Phân công dưới đây tập trung vào việc kiểm chứng, cải thiện và chuẩn bị đồ án; mỗi thành viên nên tạo nhánh riêng, trao đổi hợp đồng giao tiếp trước khi tích hợp và gửi pull request thay vì sửa trực tiếp `main`.
 
-Thứ tự tích hợp: hợp đồng/schema (1) -> catalog (2) -> profile/truy hồi (3) -> xếp hạng/giải thích (4) -> giao diện (5) -> kiểm thử và phát hành (6). Các hạng mục độc lập trong từng vai trò có thể làm song song sau khi thống nhất schema.
+| Thành viên | Đọc trước | Việc tiếp theo | Đầu ra dự kiến | Phụ thuộc |
+|---|---|---|---|---|
+| **1. Trưởng nhóm / nghiên cứu** | README này; [docs/architecture.md](docs/architecture.md) | Chốt câu hỏi nghiên cứu, phạm vi, tiêu chí thành công và lịch tích hợp. Thống nhất schema catalog và giao diện giữa các agent trước khi chia phần triển khai. | Kế hoạch nghiên cứu, tiêu chí nghiệm thu, lịch làm việc và hợp đồng dữ liệu/API. | Không; bắt đầu ngay. |
+| **2. Dữ liệu & danh mục** | [data/catalog.csv](data/catalog.csv); [data/README.md](data/README.md) | Dùng catalog tổng hợp hiện tại làm baseline. Tìm và xác minh giấy phép một bộ dữ liệu thương mại điện tử thực nếu cần; làm sạch/chuyển đổi sau khi thành viên 1 chốt schema. Không đưa dữ liệu chưa rõ nguồn hoặc giấy phép vào repo. | Nguồn và giấy phép được ghi rõ, data dictionary, script xử lý và phiên bản dữ liệu tuân thủ giấy phép. | Cần schema/phạm vi của thành viên 1. |
+| **3. Mô hình gợi ý** | [agents/profile_agent.py](agents/profile_agent.py); [agents/catalog_agent.py](agents/catalog_agent.py); [agents/ranking_agent.py](agents/ranking_agent.py) | Đo kết quả baseline hiện tại. Thử chuẩn hóa tiếng Việt và điều chỉnh cách kết hợp title/tag/category; so sánh từng biến thể trên cùng tập query/dữ liệu, không chỉ chỉnh điểm thủ công. | Thay đổi mô hình có kiểm thử, cấu hình thí nghiệm và bảng so sánh với baseline. | Cần schema của thành viên 1 và dữ liệu ổn định từ thành viên 2. |
+| **4. Điều phối agent & giải thích** | [agents/coordinator.py](agents/coordinator.py); [agents/explanation_agent.py](agents/explanation_agent.py); [agents/evaluation_agent.py](agents/evaluation_agent.py) | Định nghĩa đầu vào/đầu ra của từng agent; kiểm tra lỗi và luồng phối hợp. So sánh pipeline agent theo vai trò hiện tại với một baseline đơn khối. Hiện các agent là module chuyên trách chạy xác định, không phải LLM tự trị. | Hợp đồng agent, sơ đồ luồng cập nhật, kiểm thử tích hợp và kết quả so sánh/ablation. | Cần thiết kế của thành viên 1 và phối hợp với thành viên 3. |
+| **5. Giao diện & kiểm chứng trải nghiệm** | [app.py](app.py) | Chạy demo, ghi nhận các điểm khó hiểu; cải thiện luồng chọn sản phẩm, lọc và trình bày giải thích. Nếu thử với người dùng, chỉ thu phản hồi tự nguyện, tránh ghi thông tin cá nhân. | UI đã tích hợp với API thống nhất, kịch bản demo và tổng hợp phản hồi không định danh (nếu có). | Cần hợp đồng của thành viên 1 và đầu ra ổn định từ thành viên 3–4. |
+| **6. Đánh giá, QA & báo cáo** | [tests/test_recommendations.py](tests/test_recommendations.py); mục [Dữ liệu và đánh giá](#dữ-liệu-và-đánh-giá) | Xây dựng tập query–relevance có nhãn; đánh giá Precision/Recall/NDCG@K cùng coverage/diversity; chạy kiểm thử hồi quy và tổng hợp kết quả. Ghi rõ phương pháp, giới hạn và cách tái lập. | Tập đánh giá có nguồn, script/bảng metric tái lập, báo cáo kết quả và CI xanh. | Cần dữ liệu của thành viên 2, mô hình/pipeline của thành viên 3–4; kiểm thử UI phối hợp thành viên 5. |
+
+### Thứ tự làm tiếp theo
+
+1. Cả nhóm cài và chạy demo; chạy `python -m pytest` để xác nhận baseline chung.
+2. Thành viên 1 chốt câu hỏi nghiên cứu, schema và tiêu chí nghiệm thu. Trong lúc đó, thành viên 2 kiểm tra nguồn dữ liệu và giấy phép; giữ catalog mẫu làm baseline.
+3. Sau khi thống nhất schema, thành viên 3 và 4 phát triển mô hình/điều phối song song, cùng thành viên 6 thiết kế tập đánh giá phù hợp.
+4. Thành viên 5 tích hợp giao diện với API đã thống nhất; thành viên 6 chạy đánh giá và kiểm thử toàn hệ thống.
+5. Tích hợp qua pull request theo từng phần; chạy toàn bộ test, cập nhật tài liệu và chốt số liệu cho báo cáo/luận văn.
 
 ## Dữ liệu và đánh giá
 
