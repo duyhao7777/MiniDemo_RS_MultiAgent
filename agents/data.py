@@ -14,12 +14,17 @@ class Product:
     description: str
     tags: tuple[str, ...]
     price_vnd: int
+    sub_category: str = ""
+    rating: float = 5.0
+    review_count: int = 0
 
     @property
     def searchable_text(self) -> str:
-        return " ".join(
-            (self.title, self.category, self.brand, self.description, *self.tags)
-        )
+        parts = [self.title, self.category]
+        if self.sub_category:
+            parts.append(self.sub_category)
+        parts.extend((self.brand, self.description, *self.tags))
+        return " ".join(parts)
 
 
 def load_catalog(path: str | Path) -> list[Product]:
@@ -46,6 +51,9 @@ def load_catalog(path: str | Path) -> list[Product]:
                 description=row["description"].strip(),
                 tags=tuple(tag.strip() for tag in row["tags"].split("|") if tag.strip()),
                 price_vnd=int(row["price_vnd"]),
+                sub_category=row.get("sub_category", "").strip(),
+                rating=float(row.get("rating") or 5.0),
+                review_count=int(row.get("review_count") or 0),
             )
             for row in rows
         ]
