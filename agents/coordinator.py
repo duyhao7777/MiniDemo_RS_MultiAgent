@@ -6,6 +6,7 @@ from .catalog_agent import Candidate, CatalogAgent
 from .data import Product
 from .evaluation_agent import EvaluationAgent, EvaluationMetrics
 from .explanation_agent import ExplanationAgent
+from .model_config import DEFAULT_CONFIG, RecommenderConfig
 from .profile_agent import ProfileAgent
 from .ranking_agent import RankedProduct, RankingAgent
 
@@ -19,12 +20,17 @@ class Recommendation:
 
 
 class CoordinatorAgent:
-    def __init__(self, products: list[Product]) -> None:
+    def __init__(
+        self,
+        products: list[Product],
+        config: RecommenderConfig = DEFAULT_CONFIG,
+    ) -> None:
+        self.config = config
         self.products = tuple(products)
         self._products_by_id = {product.product_id: product for product in products}
-        self.catalog_agent = CatalogAgent(products)
+        self.catalog_agent = CatalogAgent(products, config)
         self.profile_agent = ProfileAgent()
-        self.ranking_agent = RankingAgent()
+        self.ranking_agent = RankingAgent(config)
         self.explanation_agent = ExplanationAgent()
         self.evaluation_agent = EvaluationAgent()
 

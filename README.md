@@ -23,7 +23,7 @@ python -m pytest
 ## Cách hoạt động
 
 1. **Profile Agent** tạo truy vấn từ sản phẩm nguồn và sở thích.
-2. **Catalog Agent** mã hóa mô tả bằng TF-IDF (unigram + bigram), tính cosine similarity và tìm ứng viên.
+2. **Catalog Agent** chuẩn hóa tiếng Việt (bỏ dấu, kể cả `đ` → `d`), mã hóa từng trường title/category/brand/description/tags bằng TF-IDF (unigram + bigram) với trọng số riêng, tính cosine similarity có trọng số và tìm ứng viên.
 3. **Ranking Agent** xếp hạng theo độ tương đồng; danh mục ưu tiên được cộng điểm nhẹ.
 4. **Explanation Agent** tạo lý do từ danh mục/tag chung hoặc độ tương đồng.
 5. **Evaluation Agent** tính coverage, độ đa dạng nội tại và độ liên quan trung bình của danh sách hiện tại.
@@ -66,6 +66,37 @@ Prototype ban đầu đã có thể chạy. Phân công dưới đây tập trun
 4. Thành viên 5 tích hợp giao diện với API đã thống nhất; thành viên 6 chạy đánh giá và kiểm thử toàn hệ thống.
 5. Tích hợp qua pull request theo từng phần; chạy toàn bộ test, cập nhật tài liệu và chốt số liệu cho báo cáo/luận văn.
 
+## Mô hình gợi ý: thí nghiệm và kết quả (thành viên 3)
+
+Cấu hình mô hình nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` là biến thể được chọn và đang dùng trong ứng dụng. Chuẩn hóa tiếng Việt ở [agents/text_processing.py](agents/text_processing.py).
+
+Chạy lại thí nghiệm (khoảng 15 giây):
+
+```powershell
+python -m experiments.run_experiments
+```
+
+Script đánh giá mọi biến thể trên cùng catalog và cùng tập query [experiments/queries.json](experiments/queries.json) (26 query: tự do có dấu/không dấu, theo sản phẩm seed và kết hợp; nhãn phân cấp 0/1/2). Trọng số trường chỉ được grid search trên split **dev**; split **test** dùng để báo cáo. Kết quả đầy đủ: [experiments/results.md](experiments/results.md).
+
+Kết quả trên split test (13 query, K = 5):
+
+| Biến thể | P@5 | R@5 | NDCG@5 | MRR |
+|---|---|---|---|---|
+| V0 baseline (TF-IDF văn bản ghép) | 0.477 | 0.882 | 0.867 | 0.910 |
+| V1 + chuẩn hóa tiếng Việt | 0.477 | 0.888 | 0.919 | 0.962 |
+| V3 + chuẩn hóa + sublinear TF | 0.477 | 0.888 | 0.928 | 0.962 |
+| V4 + chuẩn hóa + TF-IDF theo trường (trọng số bằng nhau) | 0.462 | 0.867 | 0.870 | 0.865 |
+| **V6 + chuẩn hóa + trọng số trường tối ưu trên dev** (mặc định) | 0.462 | 0.867 | **0.940** | **1.000** |
+
+Nhận xét:
+
+- Baseline dùng `strip_accents="unicode"` nhưng không đổi `đ` thành `d`, nên truy vấn có dấu như "điện thoại", "đi làm" không khớp catalog không dấu. Chuẩn hóa tiếng Việt là cải thiện lớn và rõ ràng nhất (NDCG@5 test 0.867 → 0.919).
+- Tách trường với trọng số bằng nhau không giúp; cần chọn trọng số (title=1, category=1, brand=0.5, description=2, tags=2). V6 được chọn theo NDCG@5 trên dev (tiêu chí đặt trước), cho NDCG/MRR test cao nhất nhưng P@5/R@5 thấp hơn V1/V3 một chút.
+- Tập query nhỏ (13 query mỗi split), nhãn do người phát triển mô hình tự gán nên có thể thiên lệch; chênh lệch vài phần trăm chỉ tương ứng với một hai query. Cần xác nhận lại trên tập đánh giá độc lập của thành viên 6 và dữ liệu của thành viên 2 trước khi chốt số liệu cho báo cáo.
+- Hạn chế còn lại: chưa tách từ tiếng Việt, nên "làm" trong "đi làm" vẫn khớp "làm khô"/"làm đẹp"; chưa có từ đồng nghĩa ("smartphone" và "điện thoại").
+
+`tests/test_model.py` kiểm tra chuẩn hóa, cấu hình, trọng số ranking, các metric và kiểm thử hồi quy: mô hình mặc định không được kém baseline trên split test.
+
 ## Dữ liệu và đánh giá
 
 Catalog thương mại điện tử tổng hợp (sản phẩm, danh mục, thương hiệu, mô tả, tag) được viết riêng cho demo; không chứa dữ liệu khách hàng và không sao chép từ dataset bên ngoài. Dữ liệu phát hành theo **CC0 1.0**; xem [data/README.md](data/README.md). Mã nguồn phát hành theo MIT: [LICENSE](LICENSE).
@@ -76,7 +107,7 @@ Các metric mô tả dưới đây không thay thế đánh giá trên hành vi 
 - **Intra-list diversity**: 1 - cosine similarity trung bình giữa các cặp sản phẩm được gợi ý.
 - **Mean relevance**: cosine similarity trung bình giữa truy vấn người dùng và sản phẩm được xếp hạng.
 
-Không có nhãn relevance hay lịch sử giao dịch, nên chưa tính Precision@K, Recall@K hoặc NDCG. Để đánh giá offline nghiêm túc, cần bổ sung tập kiểm thử có nhãn relevance và chia train/test theo thời gian.
+Ứng dụng chưa có nhãn relevance hay lịch sử giao dịch, nên giao diện không hiện Precision@K, Recall@K hoặc NDCG; các metric này chỉ được tính offline trên tập query sơ bộ ở mục trên. Để đánh giá offline nghiêm túc, cần bổ sung tập kiểm thử có nhãn relevance và chia train/test theo thời gian.
 
 ## Kiểm tra
 

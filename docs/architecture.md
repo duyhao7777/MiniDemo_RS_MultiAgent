@@ -13,8 +13,8 @@
 |---|---|---|---|
 | Coordinator | Kiểm tra request, điều phối pipeline và tổng hợp | ID seed, sở thích, danh mục, K | Recommendations + metrics |
 | Profile | Ghép nội dung sản phẩm seed với từ khóa người dùng | Product seed / free text | UserProfile |
-| Catalog | TF-IDF trên title/category/brand/description/tags, tính cosine similarity | UserProfile | Candidate + similarity |
-| Ranking | Sắp xếp similarity; cộng tối đa 0.12 nếu khớp danh mục ưu tiên | Candidate | Điểm xếp hạng |
+| Catalog | Chuẩn hóa tiếng Việt; TF-IDF riêng cho từng trường title/category/brand/description/tags, cosine similarity có trọng số (`RecommenderConfig`) | UserProfile | Candidate + similarity |
+| Ranking | Điểm = similarity × 0.88, cộng 0.12 nếu khớp danh mục ưu tiên (cấu hình được) | Candidate | Điểm xếp hạng |
 | Explanation | Tạo lý do dựa trên danh mục/tag chung, fallback cosine | Candidate + seed | Giải thích ngắn |
 | Evaluation | Tính coverage, diversity nội tại, relevance trung bình | Danh sách xếp hạng + catalog | Ba metric mô tả |
 
@@ -33,7 +33,7 @@ Các agent chạy đồng bộ trong một ứng dụng Python. Coordinator gọ
 
 - Không có định danh người dùng, lịch sử click/mua, collaborative filtering, inventory, API hay thông tin cá nhân.
 - Catalog là synthetic; kết quả minh họa logic và UX, không phải khuyến nghị mua hàng thực.
-- Similarity và metric phụ thuộc từ vựng tiếng Việt không dấu trong catalog mẫu. Catalog có dấu hoặc dữ liệu sản xuất cần chuẩn hóa ngôn ngữ và đánh giá lại.
+- Catalog và truy vấn được chuẩn hóa về tiếng Việt không dấu (kể cả `đ` → `d`), nên mất phân biệt giữa các từ chỉ khác dấu và chưa tách từ ghép. Dữ liệu thực cần đánh giá lại; xem `experiments/`.
 - Catalog nhỏ nên vectorizer fit trong RAM. Catalog lớn cần indexing và benchmark riêng.
 - Coverage ở đây là tỷ lệ item trong catalog được hiển thị trong một request; không phải coverage tổng hợp qua nhiều người dùng.
 - Diversity và mean relevance là proxy metric; cần tập relevance labels để tính Precision@K/Recall@K/NDCG.
