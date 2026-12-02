@@ -1,6 +1,12 @@
+"""Điều phối các agent chuyên trách thành một pipeline gợi ý.
+
+Hợp đồng chi tiết xem `docs/agent_contracts.md`.
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from .catalog_agent import Candidate, CatalogAgent
 from .data import Product
@@ -18,6 +24,21 @@ class Recommendation:
     explanation: str
 
 
+@dataclass(frozen=True)
+class RecommendTrace:
+    """Thời gian (ms) và số lượng từng stage để debug/sơ đồ luồng."""
+
+    profile_ms: float = 0.0
+    retrieval_ms: float = 0.0
+    ranking_ms: float = 0.0
+    explanation_ms: float = 0.0
+    evaluation_ms: float = 0.0
+    total_ms: float = 0.0
+    num_candidates: int = 0
+    num_ranked: int = 0
+    extra: dict = field(default_factory=dict)
+
+
 class CoordinatorAgent:
     def __init__(self, products: list[Product]) -> None:
         self.products = tuple(products)
@@ -28,6 +49,23 @@ class CoordinatorAgent:
         self.explanation_agent = ExplanationAgent()
         self.evaluation_agent = EvaluationAgent()
 
+    @property
+    def categories(self) -> list[str]:
+        """Danh mục hiện có trong catalog (để validate preferred_category)."""
+        return sorted({product.category for product in self.products})
+
+    def _normalize_inputs(
+        self,
+        seed_product_id: str | None,
+        preferences: str,
+        preferred_category: str | None,
+    ) -> tuple[str | None, str, str | None]:
+        seed_product_id = seed_product_id or None
+        preferences = (preferences or "").strip()
+        if preferred_category is not None:
+            preferred_category = preferred_category.strip() or None
+        return seed_product_id, preferences, preferred_category
+
     def recommend(
         self,
         seed_product_id: str | None = None,
@@ -35,23 +73,85 @@ class CoordinatorAgent:
         preferred_category: str | None = None,
         limit: int = 5,
     ) -> tuple[list[Recommendation], EvaluationMetrics]:
+        recommendations, metrics, _ = self.recommend_with_trace(
+            seed_product_id=seed_product_id,
+            preferences=preferences,
+            preferred_category=preferred_category,
+            limit=limit,
+        )
+        return recommendations, metrics
+
+    def recommend_with_trace(
+        self,
+        seed_product_id: str | None = None,
+        preferences: str = "",
+        preferred_category: str | None = None,
+        limit: int = 5,
+    ) -> tuple[list[Recommendation], EvaluationMetrics, RecommendTrace]:
+        """Chạy full pipeline và trả thêm trace từng stage.
+
+        Giữ nguyên hành vi của `recommend()` để `app.py` và các test cũ
+        không bị vỡ. Extra info (category lạ, candidates rỗng) nằm trong
+        `trace.extra` thay vì raise thêm lỗi mới.
+        """
+        total_start = time.perf_counter()
         if limit < 1:
             raise ValueError("limit must be at least 1")
         if seed_product_id is not None and seed_product_id not in self._products_by_id:
             raise ValueError(f"Unknown seed product_id: {seed_product_id}")
 
+        seed_product_id, preferences, preferred_category = self._normalize_inputs(
+            seed_product_id, preferences, preferred_category
+        )
+        extra: dict = {}
+        if preferred_category is not None and preferred_category not in self.categories:
+            # Không raise để UI/demo không sập; RankingAgent sẽ cho bonus = 0.
+            extra["unknown_preferred_category"] = preferred_category
+
         seed = self._products_by_id.get(seed_product_id) if seed_product_id else None
+
+        start = time.perf_counter()
         profile = self.profile_agent.build_profile(seed, preferences, preferred_category)
+        profile_ms = (time.perf_counter() - start) * 1000
+
+        start = time.perf_counter()
         candidates: list[Candidate] = self.catalog_agent.retrieve(profile)
-        ranked: list[RankedProduct] = self.ranking_agent.rank(candidates, profile)[:limit]
+        retrieval_ms = (time.perf_counter() - start) * 1000
+
+        start = time.perf_counter()
+        ranked_all: list[RankedProduct] = self.ranking_agent.rank(candidates, profile)
+        ranking_ms = (time.perf_counter() - start) * 1000
+        ranked: list[RankedProduct] = ranked_all[:limit]
+        if not ranked_all:
+            extra["empty_candidates"] = True
+
+        start = time.perf_counter()
         recommendations = [
             Recommendation(
                 product=item.candidate.product,
                 score=item.score,
                 similarity=item.candidate.similarity,
-                explanation=self.explanation_agent.explain(item.candidate, seed),
+                explanation=self.explanation_agent.explain(
+                    item.candidate, seed, profile
+                ),
             )
             for item in ranked
         ]
+        explanation_ms = (time.perf_counter() - start) * 1000
+
+        start = time.perf_counter()
         metrics = self.evaluation_agent.evaluate(ranked, self.catalog_agent)
-        return recommendations, metrics
+        evaluation_ms = (time.perf_counter() - start) * 1000
+
+        trace = RecommendTrace(
+            profile_ms=profile_ms,
+            retrieval_ms=retrieval_ms,
+            ranking_ms=ranking_ms,
+            explanation_ms=explanation_ms,
+            evaluation_ms=evaluation_ms,
+            total_ms=(time.perf_counter() - total_start) * 1000,
+            num_candidates=len(candidates),
+            num_ranked=len(ranked),
+            extra=extra,
+        )
+        return recommendations, metrics, trace

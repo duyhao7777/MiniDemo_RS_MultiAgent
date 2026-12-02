@@ -1,0 +1,75 @@
+# Hợp đồng agent (thành viên 4 - Cường)
+
+> Nguồn thật: `agents/*.py`. Tài liệu này là hợp đồng giao tiếp để các thành
+> viên 1/3/5/6 tích hợp mà không cần đọc hết code.
+
+## 1. Kiểu dữ liệu chung
+
+| Kiểu | Trường | Ghi chú |
+|---|---|---|
+| `Product` | `product_id, title, category, brand, description, tags, price_vnd` | `searchable_text` = ghép các trường để TF-IDF |
+| `UserProfile` | `query_text, seed_product_id, preferred_category` | Do `ProfileAgent` tạo ra |
+| `Candidate` | `product, similarity (cosine 0..1)` | Do `CatalogAgent` tạo, đã loại seed |
+| `RankedProduct` | `candidate, score (min(1, similarity*0.88 + bonus))` | Do `RankingAgent` tạo, bonus `0.12` nếu khớp `preferred_category` |
+| `Recommendation` | `product, score, similarity, explanation` | Trả về UI |
+| `EvaluationMetrics` | `catalog_coverage, intra_list_diversity, mean_relevance` | Metric mô tả 1 request, không thay nhãn relevance |
+| `RecommendTrace` | `profile_ms, retrieval_ms, ranking_ms, explanation_ms, evaluation_ms, total_ms, num_candidates, num_ranked, extra` | Debug hiệu năng/luồng, mới thêm, không bắt buộc |
+
+## 2. Hợp đồng từng agent
+
+### ProfileAgent.build_profile(seed, preferences, preferred_category) -> UserProfile
+- Vào: `seed: Product|None`, `preferences: str`, `preferred_category: str|None`.
+- Ra: `UserProfile(query_text = seed.searchable_text + preferences)`.
+- Lỗi: `ValueError("Choose a seed product or enter a preference query")` nếu cả hai rỗng.
+
+### CatalogAgent.retrieve(profile, category_filter=None) -> list[Candidate]
+- Vào: `UserProfile`. `category_filter` hiện không dùng bởi Coordinator.
+- Ra: mọi product khác seed, kèm cosine similarity, **chưa sắp xếp**.
+- Lỗi: khởi tạo catalog rỗng/trùng `product_id` -> `ValueError`.
+
+### RankingAgent.rank(candidates, profile) -> list[RankedProduct]
+- Công thức: `score = min(1.0, similarity * 0.88 + (0.12 nếu khớp preferred_category))`.
+- Sắp xếp `(-score, product_id)` để xác định.
+- Không raise lỗi mới; list rỗng -> list rỗng.
+
+### ExplanationAgent.explain(candidate, seed, profile=None) -> str
+- `profile` optional để tương thích ngược (caller cũ truyền 2 args vẫn chạy).
+- Thứ tự ưu tiên: cùng danh mục (+ghi chú đúng ưu tiên) > khớp `preferred_category` > cùng thương hiệu > tag chung (tối đa 3) > fallback theo ngưỡng similarity (`>=0.5 rất gần`, `>=0.2 liên quan`, `>0 mở rộng`, `==0 khám phá`).
+- Luôn trả `str` non-empty, có dấu tiếng Việt.
+
+### EvaluationAgent.evaluate(ranked, catalog_agent) -> EvaluationMetrics
+- Giữ nguyên signature cũ. Bên trong gọi `evaluate_with_similarity()`.
+- `evaluate_with_similarity(ranked, similarity_fn, total_count)`: `similarity_fn` nhận `(Product, Product)` hoặc `(id1, id2)`; dùng cho test/ablation không cần CatalogAgent.
+- Rỗng -> `(0,0,0)`. `K=1` -> diversity `0`. Mọi metric kẹp `[0,1]`.
+- **Lưu ý:** `coverage = K / catalog_size` trong 1 request, không phải coverage nhiều user.
+
+### CoordinatorAgent
+- `__init__(products)`: không đổi (điểm mở rộng `config` dành cho thành viên 3, không làm ở nhánh này để tránh conflict).
+- `recommend(seed_product_id, preferences, preferred_category, limit=5)`: giữ nguyên signature/ValueError cũ (`limit<1`, `Unknown seed product_id`, query rỗng). Chuẩn hóa `"" -> None`, strip khoảng trắng. `preferred_category` lạ **không raise**, ghi vào `trace.extra["unknown_preferred_category"]` và cho bonus = 0.
+- `recommend_with_trace(...)`: như `recommend()` + `RecommendTrace`. Dùng để vẽ sơ đồ, đo latency ablation.
+- `categories` property: list danh mục để UI validate.
+
+## 3. Luồng phối hợp (đồng bộ, không broker)
+
+```text
+UI -> Coordinator._normalize_inputs + validate
+    -> Profile.build_profile (timed)
+    -> Catalog.retrieve (timed)
+    -> Ranking.rank + [:limit] (timed)
+    -> Explanation.explain từng item (timed)
+    -> Evaluation.evaluate (timed)
+    -> (recommendations, metrics[, trace]) -> UI
+```
+
+Lỗi `ValueError` fail-fast về UI. `candidates=[]` -> `([], zeros, extra={"empty_candidates": True})`.
+
+## 4. So sánh pipeline agent vs baseline đơn khối
+
+Xem `experiments/run_coordination_ablation.py`:
+
+- **Pipeline:** `CoordinatorAgent.recommend()` đủ 5 agent.
+- **Monolith:** `monolithic_recommend()` 1 hàm: cùng `TfidfVectorizer(1-2gram, strip_accents, lowercase)` + cosine + cùng công thức bonus, nhưng không tách Profile/Ranking/Explanation/Evaluation, không trace.
+- **Monolith-no-bonus:** như trên nhưng bỏ `+0.12` để đo tác động của RankingAgent.
+- Chạy trên cùng catalog + cùng query mẫu, so thứ tự top-K, NDCG proxy (dùng similarity làm gain), latency.
+
+Kết luận kỳ vọng: pipeline và monolith-có-bonus cho **cùng thứ tự** (chứng minh tách agent không đổi kết quả), monolith-no-bonus lệch khi có `preferred_category`. Tách agent được lợi về trace/test/explanation chứ không tăng điểm ranking.
