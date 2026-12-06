@@ -1,116 +1,439 @@
+from __future__ import annotations
+
 from pathlib import Path
 
 import streamlit as st
 
-from agents import CoordinatorAgent, Product, load_catalog
-
+from agents import (
+    BASELINE_CONFIG,
+    DEFAULT_CONFIG,
+    CoordinatorAgent,
+    Product,
+    Recommendation,
+    load_catalog,
+    normalize_vietnamese,
+)
+from agents.evaluation_agent import EvaluationMetrics
 
 DATA_PATH = Path(__file__).parent / "data" / "catalog.csv"
-PRODUCTS = load_catalog(DATA_PATH)
-COORDINATOR = CoordinatorAgent(PRODUCTS)
-PRODUCTS_BY_ID = {product.product_id: product for product in PRODUCTS}
+
+MODEL_OPTIONS = {
+    "Mới (Chuẩn hóa TV + Trọng số trường)": False,
+    "Baseline (Bản gốc)": True,
+}
+
+
+@st.cache_data
+def get_catalog() -> tuple[Product, ...]:
+    return tuple(load_catalog(DATA_PATH))
+
+
+@st.cache_resource
+def get_coordinator(use_baseline: bool) -> CoordinatorAgent:
+    config = BASELINE_CONFIG if use_baseline else DEFAULT_CONFIG
+    return CoordinatorAgent(list(get_catalog()), config=config)
+
+
+def run_recommendation(
+    coordinator: CoordinatorAgent,
+    seed_product_id: str | None,
+    preferences: str,
+    preferred_category: str | None,
+    limit: int,
+    only_selected_category: bool,
+) -> tuple[list[Recommendation], EvaluationMetrics, bool]:
+    """Gọi CoordinatorAgent qua một điểm trung gian để dễ cập nhật khi API thay đổi."""
+    if only_selected_category and preferred_category is not None:
+        all_recommendations, metrics = coordinator.recommend(
+            seed_product_id=seed_product_id,
+            preferences=preferences,
+            preferred_category=preferred_category,
+            limit=len(coordinator.products),
+        )
+        filtered = [
+            item
+            for item in all_recommendations
+            if item.product.category == preferred_category
+        ][:limit]
+        return filtered, metrics, True
+
+    recommendations, metrics = coordinator.recommend(
+        seed_product_id=seed_product_id,
+        preferences=preferences,
+        preferred_category=preferred_category,
+        limit=limit,
+    )
+    return recommendations, metrics, False
 
 
 def format_price(price_vnd: int) -> str:
     return f"{price_vnd:,.0f} VND".replace(",", ".")
 
 
-st.set_page_config(page_title="MiniDemo RS MultiAgent", page_icon="🛍️", layout="wide")
-st.title("🛍️ Demo hệ thống gợi ý đa tác tử")
-st.caption(
-    "Gợi ý sản phẩm theo nội dung catalog mẫu bằng TF-IDF và cosine similarity. "
-    "Mọi xử lý chạy cục bộ."
+def init_session_state() -> None:
+    st.session_state.setdefault("seed_choice", "")
+    st.session_state.setdefault("preferences", "")
+    st.session_state.setdefault("category_choice", "Không ưu tiên")
+    st.session_state.setdefault("only_selected_category", False)
+    st.session_state.setdefault("limit", 5)
+    st.session_state.setdefault("model_mode", "Mới (Chuẩn hóa TV + Trọng số trường)")
+    st.session_state.setdefault("has_submitted", False)
+
+
+def mark_submitted() -> None:
+    st.session_state["has_submitted"] = True
+
+
+def select_seed_from_card(product_id: str) -> None:
+    st.session_state["seed_choice"] = product_id
+    st.session_state["has_submitted"] = True
+
+
+def reset_filters() -> None:
+    st.session_state["seed_choice"] = ""
+    st.session_state["preferences"] = ""
+    st.session_state["category_choice"] = "Không ưu tiên"
+    st.session_state["only_selected_category"] = False
+    st.session_state["limit"] = 5
+    st.session_state["has_submitted"] = False
+
+
+def render_tag_badges(
+    product: Product,
+    seed_product: Product | None,
+    query_tokens: set[str],
+) -> str:
+    seed_tags = set(seed_product.tags) if seed_product else set()
+    badges = []
+    for tag in product.tags:
+        tag_tokens = set(normalize_vietnamese(tag).split())
+        is_match = tag in seed_tags or bool(query_tokens & tag_tokens)
+        label = tag.replace("-", " ")
+        if is_match:
+            badges.append(f":green-badge[:material/check: {label}]")
+        else:
+            badges.append(f":gray-badge[{label}]")
+    return " ".join(badges)
+
+
+def matched_keywords_for_product(product: Product, query_tokens: set[str]) -> list[str]:
+    if not query_tokens:
+        return []
+    product_tokens = set(normalize_vietnamese(product.searchable_text).split())
+    return sorted(query_tokens & product_tokens)
+
+
+def render_seed_card(seed_product: Product) -> None:
+    with st.container(border=True):
+        st.markdown(":primary-badge[:material/inventory_2: Sản phẩm đang chọn]")
+        st.markdown(f"#### {seed_product.title}")
+        st.caption(
+            f"{seed_product.category} · {seed_product.brand} · "
+            f"{format_price(seed_product.price_vnd)} · Mã: {seed_product.product_id}"
+        )
+        st.write(seed_product.description)
+        st.markdown(
+            " ".join(
+                f":blue-badge[{tag.replace('-', ' ')}]" for tag in seed_product.tags
+            )
+        )
+
+
+def build_catalog_rows(products: tuple[Product, ...]) -> list[dict[str, str]]:
+    return [
+        {
+            "Mã": product.product_id,
+            "Sản phẩm": product.title,
+            "Danh mục": product.category,
+            "Thương hiệu": product.brand,
+            "Giá": format_price(product.price_vnd),
+            "Tags": ", ".join(tag.replace("-", " ") for tag in product.tags),
+        }
+        for product in products
+    ]
+
+
+st.set_page_config(
+    page_title="MiniDemo RS MultiAgent",
+    page_icon=":material/shopping_bag:",
+    layout="wide",
 )
+init_session_state()
+
+products = get_catalog()
+products_by_id = {product.product_id: product for product in products}
+category_options = ["Không ưu tiên"] + sorted({p.category for p in products})
 
 with st.sidebar:
     st.header("Tùy chỉnh gợi ý")
     seed_choice = st.selectbox(
         "Sản phẩm bạn quan tâm",
-        options=[""] + [product.product_id for product in PRODUCTS],
+        options=[""] + [product.product_id for product in products],
         format_func=lambda product_id: (
-            "Không chọn sản phẩm (dùng mô tả)" if not product_id else
-            f"{PRODUCTS_BY_ID[product_id].title} · {product_id}"
+            "Không chọn sản phẩm (dùng từ khóa)"
+            if not product_id
+            else f"{products_by_id[product_id].title} · {product_id}"
         ),
+        key="seed_choice",
     )
     preferences = st.text_input(
         "Từ khóa / sở thích bổ sung",
-        placeholder="Ví dụ: Bluetooth pin lâu, học tập, làm việc...",
+        placeholder="Ví dụ: điện thoại chụp ảnh, tai nghe pin lâu...",
+        help="Hỗ trợ cả tiếng Việt có dấu (kể cả chữ đ) và không dấu.",
+        key="preferences",
     )
-    category_options = ["Không ưu tiên"] + sorted({p.category for p in PRODUCTS})
-    category_choice = st.selectbox("Ưu tiên danh mục (tùy chọn)", category_options)
-    limit = st.slider("Số sản phẩm gợi ý", min_value=1, max_value=10, value=5)
-    submitted = st.button("Gợi ý sản phẩm", type="primary", use_container_width=True)
+    category_choice = st.selectbox(
+        "Ưu tiên danh mục khi xếp hạng",
+        options=category_options,
+        key="category_choice",
+        help=(
+            "Sản phẩm thuộc danh mục này được cộng điểm ưu tiên (+0.12) khi xếp hạng, "
+            "nhưng hệ thống vẫn có thể hiển thị sản phẩm liên quan từ danh mục khác."
+        ),
+    )
+    if category_choice == "Không ưu tiên" and st.session_state["only_selected_category"]:
+        st.session_state["only_selected_category"] = False
+    only_selected_category = st.toggle(
+        "Chỉ hiển thị đúng danh mục đã chọn",
+        key="only_selected_category",
+        disabled=(category_choice == "Không ưu tiên"),
+        help=(
+            "Lọc hiển thị sau khi hệ thống xếp hạng, giữ nguyên thứ tự điểm từ "
+            "CoordinatorAgent."
+        ),
+    )
+    limit = st.slider("Số sản phẩm gợi ý", min_value=1, max_value=10, key="limit")
+    model_mode = st.segmented_control(
+        "Phiên bản mô hình",
+        options=list(MODEL_OPTIONS.keys()),
+        selection_mode="single",
+        key="model_mode",
+        help="So sánh mô hình V6 mới (chuẩn hóa tiếng Việt + trọng số trường) với bản baseline.",
+    )
+    if model_mode is None:
+        model_mode = "Mới (Chuẩn hóa TV + Trọng số trường)"
 
-if submitted:
+    with st.container(horizontal=True):
+        st.button(
+            "Gợi ý sản phẩm",
+            type="primary",
+            icon=":material/search:",
+            width="stretch",
+            key="submit_btn",
+            on_click=mark_submitted,
+        )
+        st.button(
+            "Đặt lại",
+            icon=":material/restart_alt:",
+            width="stretch",
+            key="reset_btn",
+            on_click=reset_filters,
+        )
+
+coordinator = get_coordinator(MODEL_OPTIONS[model_mode])
+
+st.title("Demo hệ thống gợi ý đa tác tử", icon=":material/shopping_bag:")
+st.caption(
+    "Gợi ý sản phẩm theo nội dung catalog mẫu bằng TF-IDF và cosine similarity "
+    "(không dùng LLM, mọi xử lý chạy cục bộ)."
+)
+
+selected_seed = products_by_id.get(seed_choice) if seed_choice else None
+if selected_seed is not None:
+    render_seed_card(selected_seed)
+
+if st.session_state["has_submitted"]:
     if not seed_choice and not preferences.strip():
-        st.warning("Hãy chọn một sản phẩm hoặc nhập từ khóa sở thích.")
+        st.warning(
+            "Hãy chọn một sản phẩm hoặc nhập từ khóa sở thích ở thanh bên.",
+            title="Thiếu thông tin đầu vào",
+            icon=":material/warning:",
+        )
     else:
+        preferred_category = (
+            None if category_choice == "Không ưu tiên" else category_choice
+        )
         try:
-            recommendations, metrics = COORDINATOR.recommend(
+            recommendations, metrics, is_display_filtered = run_recommendation(
+                coordinator=coordinator,
                 seed_product_id=seed_choice or None,
                 preferences=preferences,
-                preferred_category=(
-                    None if category_choice == "Không ưu tiên" else category_choice
-                ),
+                preferred_category=preferred_category,
                 limit=limit,
+                only_selected_category=only_selected_category,
             )
         except ValueError as error:
-            st.error(str(error))
+            st.error(str(error), title="Yêu cầu không hợp lệ", icon=":material/error:")
         else:
-            if not recommendations:
-                st.info("Không tìm thấy sản phẩm phù hợp với bộ lọc.")
-            else:
-                st.subheader("Kết quả gợi ý")
-                columns = st.columns(2)
-                for index, recommendation in enumerate(recommendations):
-                    product: Product = recommendation.product
-                    with columns[index % 2]:
-                        with st.container(border=True):
-                            st.markdown(f"### {product.title}")
-                            st.caption(
-                                f"{product.category} · {product.brand} · "
-                                f"{format_price(product.price_vnd)}"
-                            )
-                            st.write(product.description)
-                            st.write(f"**Vì sao được gợi ý?** {recommendation.explanation}")
-                            st.progress(
-                                min(max(recommendation.score, 0.0), 1.0),
-                                text=f"Điểm xếp hạng: {recommendation.score:.3f}",
-                            )
-                            st.caption(
-                                f"Cosine similarity với hồ sơ: "
-                                f"{recommendation.similarity:.3f} · "
-                                f"Tags: {', '.join(product.tags)}"
-                            )
+            context_parts = []
+            if selected_seed is not None:
+                context_parts.append(f"Sản phẩm gốc: **{selected_seed.title}**")
+            if preferences.strip():
+                context_parts.append(f"Từ khóa: **{preferences.strip()}**")
+            if preferred_category is not None:
+                mode_label = (
+                    "chỉ hiển thị danh mục"
+                    if is_display_filtered
+                    else "ưu tiên xếp hạng"
+                )
+                context_parts.append(f"Danh mục ({mode_label}): **{preferred_category}**")
+            context_parts.append(f"Mô hình: `{coordinator.config.name}`")
+            st.caption(" · ".join(context_parts))
 
-                st.subheader("Đánh giá danh sách hiện tại")
+            tab_results, tab_metrics = st.tabs(
+                [
+                    ":material/recommend: Kết quả gợi ý",
+                    ":material/analytics: Đánh giá & cấu hình mô hình",
+                ]
+            )
+
+            with tab_results:
+                if not recommendations:
+                    st.info(
+                        "Không tìm thấy sản phẩm phù hợp với bộ lọc hiện tại. "
+                        "Thử tắt lọc cứng danh mục hoặc đổi từ khóa.",
+                        title="Không có kết quả phù hợp",
+                        icon=":material/search_off:",
+                    )
+                else:
+                    if is_display_filtered:
+                        st.caption(
+                            f"Đang hiển thị {len(recommendations)} sản phẩm thuộc danh mục "
+                            f"**{preferred_category}** (giữ nguyên thứ tự xếp hạng từ hệ thống)."
+                        )
+                    query_tokens = set(normalize_vietnamese(preferences).split())
+                    columns = st.columns(2)
+                    for index, recommendation in enumerate(recommendations):
+                        product = recommendation.product
+                        with columns[index % 2]:
+                            with st.container(border=True):
+                                badges = [f":primary-badge[Top #{index + 1}]"]
+                                if (
+                                    preferred_category is not None
+                                    and product.category == preferred_category
+                                ):
+                                    badges.append(
+                                        ":green-badge[:material/star: Khớp danh mục ưu tiên]"
+                                    )
+                                st.markdown(" ".join(badges))
+                                st.markdown(f"### {product.title}")
+                                st.caption(
+                                    f"{product.category} · {product.brand} · "
+                                    f"{format_price(product.price_vnd)}"
+                                )
+                                st.write(product.description)
+                                st.markdown(
+                                    f"**Vì sao được gợi ý?** {recommendation.explanation}"
+                                )
+                                matched_terms = matched_keywords_for_product(
+                                    product, query_tokens
+                                )
+                                if matched_terms:
+                                    st.caption(
+                                        "Từ khóa chuẩn hóa khớp: "
+                                        + ", ".join(matched_terms[:6])
+                                    )
+                                tag_markup = render_tag_badges(
+                                    product, selected_seed, query_tokens
+                                )
+                                if tag_markup:
+                                    st.markdown(tag_markup)
+                                st.caption(
+                                    f"Điểm xếp hạng: **{recommendation.score:.3f}** · "
+                                    f"Tương đồng TF-IDF: **{recommendation.similarity:.3f}**"
+                                )
+                                st.button(
+                                    "Chọn làm sản phẩm gốc",
+                                    key=f"use_seed_{product.product_id}",
+                                    icon=":material/auto_awesome:",
+                                    on_click=select_seed_from_card,
+                                    args=(product.product_id,),
+                                )
+
+            with tab_metrics:
                 metric_columns = st.columns(3)
                 metric_columns[0].metric(
-                    "Catalog coverage", f"{metrics.catalog_coverage:.1%}"
+                    "Độ phủ catalog (Catalog coverage)",
+                    f"{metrics.catalog_coverage:.1%}",
+                    border=True,
+                    height="stretch",
+                    help="Tỷ lệ sản phẩm trong toàn bộ catalog xuất hiện ở danh sách gợi ý.",
                 )
                 metric_columns[1].metric(
-                    "Intra-list diversity", f"{metrics.intra_list_diversity:.3f}"
+                    "Độ đa dạng (Intra-list diversity)",
+                    f"{metrics.intra_list_diversity:.3f}",
+                    border=True,
+                    height="stretch",
+                    help=(
+                        "Bằng 1 trừ cosine similarity trung bình giữa các cặp sản phẩm được "
+                        "gợi ý; càng gần 1.0 thì danh sách càng đa dạng."
+                    ),
                 )
                 metric_columns[2].metric(
-                    "Mean relevance", f"{metrics.mean_relevance:.3f}"
+                    "Độ liên quan TB (Mean relevance)",
+                    f"{metrics.mean_relevance:.3f}",
+                    border=True,
+                    height="stretch",
+                    help=(
+                        "Cosine similarity trung bình giữa truy vấn và các sản phẩm được "
+                        "xếp hạng. Với TF-IDF trên văn bản ngắn, giá trị 0.15–0.40 là bình thường."
+                    ),
                 )
+                if is_display_filtered:
+                    st.caption(
+                        "Lưu ý: Các chỉ số trên phản ánh danh sách xếp hạng đầy đủ của "
+                        "CoordinatorAgent trước bước lọc hiển thị theo danh mục."
+                    )
                 st.caption(
                     "Các chỉ số mô tả catalog mẫu, không thay thế đánh giá bằng nhãn "
                     "relevance hoặc dữ liệu giao dịch thực."
                 )
+
+                config = coordinator.config
+                config_rows = [
+                    {"Tham số": "Tên cấu hình", "Giá trị": config.name},
+                    {
+                        "Tham số": "Chuẩn hóa tiếng Việt (bỏ dấu, đ → d)",
+                        "Giá trị": "Bật" if config.normalize_vietnamese else "Tắt",
+                    },
+                    {
+                        "Tham số": "Trọng số trường",
+                        "Giá trị": (
+                            "Văn bản ghép đồng đều"
+                            if config.field_weights is None
+                            else ", ".join(
+                                f"{field}={weight}"
+                                for field, weight in config.field_weights.items()
+                            )
+                        ),
+                    },
+                    {
+                        "Tham số": "Công thức xếp hạng",
+                        "Giá trị": (
+                            f"{config.similarity_weight:.2f} × similarity + "
+                            f"{config.category_bonus:.2f} (nếu khớp danh mục)"
+                        ),
+                    },
+                ]
+                st.subheader("Cấu hình mô hình đang chạy")
+                st.table(
+                    config_rows,
+                    alt="Bảng tham số cấu hình mô hình gợi ý đang kích hoạt",
+                )
 else:
-    st.info("Chọn sản phẩm hoặc nhập từ khóa ở thanh bên rồi bấm **Gợi ý sản phẩm**.")
-    st.subheader("Một phần catalog mẫu")
+    st.info(
+        "Chọn sản phẩm hoặc nhập từ khóa ở thanh bên, "
+        "sau đó bấm **Gợi ý sản phẩm**.",
+        title="Sẵn sàng gợi ý sản phẩm",
+        icon=":material/tips_and_updates:",
+    )
+
+with st.expander(
+    f"Xem danh sách catalog mẫu ({len(products)} sản phẩm)",
+    expanded=not st.session_state["has_submitted"],
+):
     st.dataframe(
-        [
-            {
-                "Sản phẩm": product.title,
-                "Danh mục": product.category,
-                "Thương hiệu": product.brand,
-                "Giá": format_price(product.price_vnd),
-            }
-            for product in PRODUCTS[:8]
-        ],
+        build_catalog_rows(products),
         hide_index=True,
-        use_container_width=True,
+        alt="Bảng danh sách 28 sản phẩm mẫu trong catalog",
     )
