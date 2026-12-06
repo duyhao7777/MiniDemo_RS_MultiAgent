@@ -41,7 +41,7 @@ def run_recommendation(
     preferred_category: str | None,
     limit: int,
     only_selected_category: bool,
-) -> tuple[list[Recommendation], EvaluationMetrics, bool]:
+) -> tuple[list[Recommendation], EvaluationMetrics, bool, int]:
     """Gọi CoordinatorAgent qua một điểm trung gian để dễ cập nhật khi API thay đổi."""
     if only_selected_category and preferred_category is not None:
         all_recommendations, metrics = coordinator.recommend(
@@ -55,7 +55,7 @@ def run_recommendation(
             for item in all_recommendations
             if item.product.category == preferred_category
         ][:limit]
-        return filtered, metrics, True
+        return filtered, metrics, True, len(all_recommendations)
 
     recommendations, metrics = coordinator.recommend(
         seed_product_id=seed_product_id,
@@ -63,7 +63,7 @@ def run_recommendation(
         preferred_category=preferred_category,
         limit=limit,
     )
-    return recommendations, metrics, False
+    return recommendations, metrics, False, len(recommendations)
 
 
 def format_price(price_vnd: int) -> str:
@@ -254,7 +254,7 @@ if st.session_state["has_submitted"]:
             None if category_choice == "Không ưu tiên" else category_choice
         )
         try:
-            recommendations, metrics, is_display_filtered = run_recommendation(
+            recommendations, metrics, is_display_filtered, unfiltered_count = run_recommendation(
                 coordinator=coordinator,
                 seed_product_id=seed_choice or None,
                 preferences=preferences,
@@ -283,11 +283,22 @@ if st.session_state["has_submitted"]:
             tab_results, tab_metrics = st.tabs(
                 [
                     ":material/recommend: Kết quả gợi ý",
-                    ":material/analytics: Đánh giá & cấu hình mô hình",
+                    (
+                        ":material/analytics: Đánh giá kỹ thuật "
+                        "(danh sách trước lọc)"
+                        if is_display_filtered
+                        else ":material/analytics: Đánh giá & cấu hình mô hình"
+                    ),
                 ]
             )
 
             with tab_results:
+                if is_display_filtered:
+                    st.caption(
+                        f"Đang hiển thị **{len(recommendations)}/{unfiltered_count}** kết quả "
+                        f"sau khi lọc theo danh mục **{preferred_category}** "
+                        "(giữ nguyên thứ tự xếp hạng từ hệ thống)."
+                    )
                 if not recommendations:
                     st.info(
                         "Không tìm thấy sản phẩm phù hợp với bộ lọc hiện tại. "
@@ -296,11 +307,6 @@ if st.session_state["has_submitted"]:
                         icon=":material/search_off:",
                     )
                 else:
-                    if is_display_filtered:
-                        st.caption(
-                            f"Đang hiển thị {len(recommendations)} sản phẩm thuộc danh mục "
-                            f"**{preferred_category}** (giữ nguyên thứ tự xếp hạng từ hệ thống)."
-                        )
                     query_tokens = set(normalize_vietnamese(preferences).split())
                     columns = st.columns(2)
                     for index, recommendation in enumerate(recommendations):
@@ -330,7 +336,7 @@ if st.session_state["has_submitted"]:
                                 )
                                 if matched_terms:
                                     st.caption(
-                                        "Từ khóa chuẩn hóa khớp: "
+                                        "Từ tìm thấy trong thông tin sản phẩm: "
                                         + ", ".join(matched_terms[:6])
                                     )
                                 tag_markup = render_tag_badges(
@@ -342,6 +348,10 @@ if st.session_state["has_submitted"]:
                                     f"Điểm xếp hạng: **{recommendation.score:.3f}** · "
                                     f"Tương đồng TF-IDF: **{recommendation.similarity:.3f}**"
                                 )
+                                st.caption(
+                                    "Điểm xếp hạng gồm độ tương đồng và điểm cộng danh mục (nếu có); "
+                                    "Tương đồng TF-IDF đo mức khớp từ ngữ và thường nhỏ hơn 1."
+                                )
                                 st.button(
                                     "Chọn làm sản phẩm gốc",
                                     key=f"use_seed_{product.product_id}",
@@ -351,6 +361,11 @@ if st.session_state["has_submitted"]:
                                 )
 
             with tab_metrics:
+                if is_display_filtered:
+                    st.caption(
+                        "Các chỉ số dưới đây tính trên danh sách xếp hạng đầy đủ trước khi lọc "
+                        "theo danh mục."
+                    )
                 metric_columns = st.columns(3)
                 metric_columns[0].metric(
                     "Độ phủ catalog (Catalog coverage)",

@@ -55,7 +55,9 @@ class CoordinatorAgent:
                 product=item.candidate.product,
                 score=item.score,
                 similarity=item.candidate.similarity,
-                explanation=self.explanation_agent.explain(item.candidate, seed),
+                explanation=self.explanation_agent.explain(
+                    item.candidate, seed, preferences
+                ),
             )
             for item in ranked
         ]
