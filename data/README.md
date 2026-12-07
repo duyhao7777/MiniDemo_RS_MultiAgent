@@ -1,38 +1,57 @@
-# Dữ liệu Catalog Thực tế từ Wayfair WANDS (MIT License)
+# Dữ liệu Catalog & Người dùng Thực tế từ Amazon Reviews 2023
 
-Bộ dữ liệu `catalog.csv` là tập con gồm **200 sản phẩm thương mại điện tử thực tế** được trích xuất và chuẩn hóa từ bộ dữ liệu chuẩn học thuật **WANDS (Wayfair Annotation Dataset)**.
+Bộ dữ liệu được trích xuất và làm sạch từ tập dữ liệu công khai **Amazon Reviews 2023** (ngành hàng `All_Beauty`) do nhóm nghiên cứu **McAuley Lab (UC San Diego)** công bố, bao gồm đầy đủ **dữ liệu sản phẩm**, **hồ sơ người dùng ẩn danh** và **lịch sử tương tác thực tế**.
 
-## 1. Nguồn gốc & Giấy phép (Provenance & License)
-- **Nguồn gốc chính thức:** [wayfair/WANDS (GitHub)](https://github.com/wayfair/WANDS) — bộ dữ liệu công khai do Wayfair phát hành phục vụ nghiên cứu hệ thống tìm kiếm và gợi ý sản phẩm (Search & Recommender Systems).
-- **Giấy phép (License):** **MIT License** (xem bản sao giấy phép gốc tại [data/WANDS_LICENSE.txt](WANDS_LICENSE.txt)). Cho phép tự do sử dụng, sửa đổi, phân phối cho mục đích học thuật và thương mại khi giữ nguyên thông báo bản quyền.
-- **Quyền riêng tư (Privacy):** Toàn bộ dữ liệu là metadata sản phẩm công khai; **hoàn toàn không chứa thông tin cá nhân khách hàng (PII)** hay dữ liệu giao dịch nhạy cảm.
+## 1. Nguồn gốc & Quyền sử dụng (Provenance & Usage Terms)
+- **Nguồn gốc chính thức:** [McAuley-Lab/Amazon-Reviews-2023 (Hugging Face)](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) — hai file gốc `meta_All_Beauty.jsonl` và `All_Beauty.jsonl`.
+- **Phạm vi & Điều khoản sử dụng:** Tác giả không gắn giấy phép phần mềm chuẩn (như MIT/CC0) mà công bố công khai cho **mục đích nghiên cứu học thuật, đồ án tốt nghiệp và thử nghiệm hệ thống gợi ý (Academic / Research Use)**.
+- **Quyền riêng tư (Privacy):** Chỉ giữ lại mã `user_id` ẩn danh do Amazon/McAuley Lab mã hóa sẵn (không chứa tên, email, địa chỉ hay bất kỳ thông tin định danh cá nhân PII nào).
 
-## 2. Thống kê tập con (Catalog Summary)
-- **Tổng số sản phẩm:** 200 sản phẩm (`P001` đến `P200`), lấy mẫu cân bằng từ 5 ngành hàng liên quan:
-  - `Furniture` (40 sản phẩm)
-  - `Lighting` (40 sản phẩm)
-  - `Storage & Organization` (40 sản phẩm)
-  - `Kitchen & Tabletop` (40 sản phẩm)
-  - `Outdoor` (40 sản phẩm)
-- **Lưu ý về giá (`price_vnd`) và thương hiệu (`brand`):** Bộ dữ liệu WANDS gốc không cung cấp trường giá bán và tên nhà sản xuất riêng lẻ, nên `price_vnd` được đặt bằng `0` (không bịa số liệu giá) và `brand` đặt là `Wayfair` để tương thích với schema hiện tại của ứng dụng.
+## 2. Thống kê tập dữ liệu (Dataset Summary)
+- **`data/catalog.csv` (200 sản phẩm, `P001` – `P200`):** Sản phẩm làm đẹp & chăm sóc cá nhân thực tế thuộc 6 danh mục: `Hair Care` (70), `Skin Care` (59), `Personal Care` (38), `Nail Care` (12), `Makeup` (12), `Fragrance` (9).
+- **`data/users.csv` (54 người dùng, `U001` – `U054`):** Người dùng thực tế đã có tối thiểu 2 giao dịch xác thực (`verified_purchase=True`) trong tập 200 sản phẩm trên.
+- **`data/user_interactions.csv` (132 lượt tương tác):** Lịch sử mua/đánh giá thực tế theo thời gian giữa `user_id` và `product_id`.
 
-## 3. Quy trình tiền xử lý dữ liệu (Data Pipeline)
-Dữ liệu được tải trực tiếp từ kho WANDS chính thức, lọc các bản ghi đầy đủ thông tin, trích xuất đặc trưng từ `product_features` thành `tags` và xuất ra `data/catalog.csv` thông qua script:
+## 3. Quy trình tái tạo dữ liệu (Data Pipeline)
+Dữ liệu được stream trực tiếp từ Hugging Face (không cần tải file gốc hàng trăm MB về máy) và xuất ra 3 file CSV chuẩn thông qua script:
 ```powershell
-python scripts/prepare_wands_catalog.py
+python scripts/prepare_amazon_dataset.py
 ```
 
 ## 4. Từ điển dữ liệu (Data Dictionary)
 
-| Cột (`Column`) | Kiểu dữ liệu | Bắt buộc | Mô tả | Ví dụ từ WANDS |
+### `data/catalog.csv` (Danh mục sản phẩm)
+
+| Cột (`Column`) | Kiểu dữ liệu | Bắt buộc | Mô tả | Ví dụ thực tế |
 |---|---|---|---|---|
 | `product_id` | `string` | Có | Mã định danh chuẩn hóa (`P001` – `P200`). | `P001` |
-| `title` | `string` | Có | Tên sản phẩm từ `product_name`. | `Solid Wood Platform Bed` |
-| `category` | `string` | Có | Danh mục cấp 1 từ `category hierarchy`. | `Furniture`, `Lighting` |
-| `sub_category` | `string` | Không | Danh mục cấp 2 chi tiết. | `Bedroom Furniture` |
-| `brand` | `string` | Có | Nguồn catalog (`Wayfair`). | `Wayfair` |
-| `description` | `string` | Có | Mô tả chi tiết từ `product_description`. | `Good, deep sleep can be quite...` |
-| `tags` | `string` | Có | Từ khóa thuộc tính trích xuất từ `product_class` và `product_features`, phân tách bằng `\|`. | `beds\|bedroom-furniture\|modern` |
-| `price_vnd` | `integer` | Có | Giá bán (`0` vì WANDS không có trường giá). | `0` |
-| `rating` | `float` | Không | Điểm đánh giá trung bình thực tế (`average_rating`, 1.0–5.0). | `4.5` |
-| `review_count` | `integer` | Không | Số lượt đánh giá thực tế (`review_count`). | `15` |
+| `title` | `string` | Có | Tên sản phẩm trên Amazon. | `Howard LC0008 Leather Conditioner...` |
+| `category` | `string` | Có | Ngành hàng phân loại cho Content-based & Ranking boost. | `Hair Care`, `Skin Care`, `Makeup` |
+| `sub_category` | `string` | Không | Danh mục gốc từ Amazon (`main_category`). | `All Beauty` |
+| `brand` | `string` | Có | Thương hiệu / cửa hàng (`store`). | `Howard Products` |
+| `description` | `string` | Có | Mô tả chi tiết và tính năng sản phẩm. | `Clean and condition leather...` |
+| `tags` | `string` | Có | Từ khóa thuộc tính phân tách bằng `\|`. | `skin-care\|organic\|moisturizing` |
+| `price_vnd` | `integer` | Có | Giá bán quy đổi từ USD (`0` nếu sản phẩm không niêm yết giá). | `375000` hoặc `0` |
+| `rating` | `float` | Không | Điểm đánh giá trung bình (`average_rating`, 1.0–5.0). | `4.8` |
+| `review_count` | `integer` | Không | Tổng số lượt đánh giá (`rating_number`). | `10` |
+
+### `data/users.csv` (Hồ sơ người dùng ẩn danh)
+
+| Cột (`Column`) | Kiểu dữ liệu | Bắt buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|
+| `user_id` | `string` | Có | Mã người dùng chuẩn hóa (`U001` – `U054`) dùng để chọn/đăng nhập trên demo. | `U001` |
+| `source_user_id` | `string` | Có | Mã `user_id` ẩn danh gốc từ Amazon Reviews 2023. | `AFA26DYXVLJYTYZ3KET77GE27N2A` |
+| `interaction_count` | `integer` | Có | Số sản phẩm người dùng đã mua/đánh giá trong catalog. | `2` |
+| `avg_rating` | `float` | Có | Điểm đánh giá trung bình của người dùng. | `4.5` |
+| `preferred_category` | `string` | Có | Danh mục người dùng tương tác nhiều nhất. | `Makeup` |
+
+### `data/user_interactions.csv` (Lịch sử tương tác người dùng – sản phẩm)
+
+| Cột (`Column`) | Kiểu dữ liệu | Bắt buộc | Mô tả | Ví dụ |
+|---|---|---|---|---|
+| `user_id` | `string` | Có | Mã người dùng tham chiếu tới `users.csv`. | `U001` |
+| `product_id` | `string` | Có | Mã sản phẩm tham chiếu tới `catalog.csv`. | `P042` |
+| `rating` | `float` | Có | Điểm người dùng đánh giá sản phẩm (1.0–5.0). | `4.0` |
+| `verified_purchase` | `boolean` | Có | Xác nhận đã mua hàng thực tế trên Amazon. | `True` |
+| `timestamp` | `date` | Có | Ngày tương tác (`YYYY-MM-DD`). | `2018-10-17` |
+| `review_title` | `string` | Không | Tiêu đề nhận xét của người dùng. | `Not 100% sure how safe...` |

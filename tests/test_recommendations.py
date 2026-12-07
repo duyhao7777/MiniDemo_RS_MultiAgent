@@ -26,12 +26,12 @@ def test_recommendations_exclude_seed_and_are_ranked(coordinator: CoordinatorAge
 
 def test_free_text_query_returns_relevant_items(coordinator: CoordinatorAgent) -> None:
     results, metrics = coordinator.recommend(
-        preferences="lighting lamp modern",
+        preferences="hair shampoo moisturizing",
         limit=3,
     )
 
     assert results
-    assert results[0].product.category == "Lighting" or "lighting" in results[0].product.searchable_text.lower()
+    assert results[0].product.category == "Hair Care" or "hair" in results[0].product.searchable_text.lower()
     assert 0 < metrics.catalog_coverage <= 1
     assert 0 <= metrics.intra_list_diversity <= 1
     assert 0 <= metrics.mean_relevance <= 1
@@ -46,19 +46,19 @@ def test_preferred_category_is_applied_as_a_ranking_boost(
     )
     boosted, _ = coordinator.recommend(
         seed_product_id="P001",
-        preferred_category="Outdoor",
+        preferred_category="Skin Care",
         limit=len(coordinator.products),
     )
     baseline_scores = {item.product.product_id: item.score for item in baseline}
     boosted_scores = {item.product.product_id: item.score for item in boosted}
-    outdoor_product_id = next(
+    skin_care_product_id = next(
         item.product.product_id
         for item in boosted
-        if item.product.category == "Outdoor"
+        if item.product.category == "Skin Care"
     )
 
-    assert boosted_scores[outdoor_product_id] == pytest.approx(
-        baseline_scores[outdoor_product_id] + 0.12
+    assert boosted_scores[skin_care_product_id] == pytest.approx(
+        baseline_scores[skin_care_product_id] + 0.12
     )
 
 
