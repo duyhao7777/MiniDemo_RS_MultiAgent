@@ -22,6 +22,12 @@ MODEL_OPTIONS = {
     "Baseline (Bản gốc)": True,
 }
 
+DEMO_PROFILES = {
+    "linh": "Linh Nguyễn",
+    "minh": "Minh Trần",
+    "an": "An Phạm",
+}
+
 
 @st.cache_data
 def get_catalog() -> tuple[Product, ...]:
@@ -71,6 +77,8 @@ def format_price(price_vnd: int) -> str:
 
 
 def init_session_state() -> None:
+    st.session_state.setdefault("active_user", None)
+    st.session_state.setdefault("login_profile", "linh")
     st.session_state.setdefault("seed_choice", "")
     st.session_state.setdefault("preferences", "")
     st.session_state.setdefault("category_choice", "Không ưu tiên")
@@ -78,6 +86,63 @@ def init_session_state() -> None:
     st.session_state.setdefault("limit", 5)
     st.session_state.setdefault("model_mode", "Mới (Chuẩn hóa TV + Trọng số trường)")
     st.session_state.setdefault("has_submitted", False)
+
+
+def render_login_page() -> None:
+    with st.sidebar:
+        st.markdown("### :material/shopping_bag: MiniDemo")
+        st.caption("Bản demo giao diện gợi ý sản phẩm")
+        st.badge("Đăng nhập demo", icon=":material/person:", color="blue")
+
+    st.space("large")
+    left, right = st.columns([1.15, 0.85], gap="large", vertical_alignment="center")
+
+    with left:
+        st.badge("MINIDEMO · HỆ THỐNG GỢI Ý", icon=":material/auto_awesome:", color="blue")
+        st.title("Tìm món hợp với bạn.")
+        st.write(
+            "Khám phá sản phẩm từ sở thích và nội dung bạn quan tâm. Tín hiệu từ "
+            "lịch sử cộng đồng sẽ được bổ sung khi dữ liệu sẵn sàng."
+        )
+        st.space("small")
+        with st.container(border=True):
+            st.markdown("**Một trải nghiệm gợi ý rõ ràng**")
+            st.caption("Tìm theo sản phẩm hoặc mô tả điều bạn đang cần.")
+            st.caption("Xem vì sao từng sản phẩm xuất hiện trong danh sách.")
+            st.caption("Giao diện được chuẩn bị để kết hợp nội dung và tín hiệu cộng đồng.")
+
+    with right:
+        with st.container(border=True):
+            st.subheader("Đăng nhập bản demo", anchor=False)
+            st.caption("Chọn một hồ sơ mẫu để mở giao diện.")
+            with st.form("demo_login_form", border=False):
+                st.selectbox(
+                    "Hồ sơ người dùng",
+                    options=list(DEMO_PROFILES),
+                    format_func=lambda user_id: DEMO_PROFILES[user_id],
+                    key="login_profile",
+                )
+                submitted = st.form_submit_button(
+                    "Tiếp tục",
+                    type="primary",
+                    icon=":material/arrow_forward:",
+                    width="stretch",
+                )
+            st.caption(
+                "Đây là đăng nhập mô phỏng cho demo giao diện. Tài khoản thật và "
+                "lịch sử người dùng cần được kết nối với backend."
+            )
+            if submitted:
+                st.session_state["active_user"] = st.session_state["login_profile"]
+                st.session_state["has_submitted"] = False
+                st.rerun()
+
+
+def logout_demo() -> None:
+    st.session_state["active_user"] = None
+    st.session_state["has_submitted"] = False
+    st.session_state["seed_choice"] = ""
+    st.session_state["preferences"] = ""
 
 
 def mark_submitted() -> None:
@@ -123,22 +188,6 @@ def matched_keywords_for_product(product: Product, query_tokens: set[str]) -> li
     return sorted(query_tokens & product_tokens)
 
 
-def render_seed_card(seed_product: Product) -> None:
-    with st.container(border=True):
-        st.markdown(":primary-badge[:material/inventory_2: Sản phẩm đang chọn]")
-        st.markdown(f"#### {seed_product.title}")
-        st.caption(
-            f"{seed_product.category} · {seed_product.brand} · "
-            f"{format_price(seed_product.price_vnd)} · Mã: {seed_product.product_id}"
-        )
-        st.write(seed_product.description)
-        st.markdown(
-            " ".join(
-                f":blue-badge[{tag.replace('-', ' ')}]" for tag in seed_product.tags
-            )
-        )
-
-
 def build_catalog_rows(products: tuple[Product, ...]) -> list[dict[str, str]]:
     return [
         {
@@ -154,34 +203,34 @@ def build_catalog_rows(products: tuple[Product, ...]) -> list[dict[str, str]]:
 
 
 st.set_page_config(
-    page_title="MiniDemo RS MultiAgent",
+    page_title="Gợi ý sản phẩm | MiniDemo",
     page_icon=":material/shopping_bag:",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 init_session_state()
+
+if st.session_state["active_user"] is None:
+    render_login_page()
+    st.stop()
 
 products = get_catalog()
 products_by_id = {product.product_id: product for product in products}
 category_options = ["Không ưu tiên"] + sorted({p.category for p in products})
+active_user_name = DEMO_PROFILES[st.session_state["active_user"]]
 
 with st.sidebar:
-    st.header("Tùy chỉnh gợi ý")
-    seed_choice = st.selectbox(
-        "Sản phẩm bạn quan tâm",
-        options=[""] + [product.product_id for product in products],
-        format_func=lambda product_id: (
-            "Không chọn sản phẩm (dùng từ khóa)"
-            if not product_id
-            else f"{products_by_id[product_id].title} · {product_id}"
-        ),
-        key="seed_choice",
+    st.markdown("### :material/shopping_bag: MiniDemo")
+    st.caption(f"Đang dùng hồ sơ demo: **{active_user_name}**")
+    st.button(
+        "Đăng xuất",
+        icon=":material/logout:",
+        width="stretch",
+        key="logout_btn",
+        on_click=logout_demo,
     )
-    preferences = st.text_input(
-        "Từ khóa / sở thích bổ sung",
-        placeholder="Ví dụ: điện thoại chụp ảnh, tai nghe pin lâu...",
-        help="Hỗ trợ cả tiếng Việt có dấu (kể cả chữ đ) và không dấu.",
-        key="preferences",
-    )
+    st.space("medium")
+    st.header("Bộ lọc gợi ý")
     category_choice = st.selectbox(
         "Ưu tiên danh mục khi xếp hạng",
         options=category_options,
@@ -203,49 +252,69 @@ with st.sidebar:
         ),
     )
     limit = st.slider("Số sản phẩm gợi ý", min_value=1, max_value=10, key="limit")
-    model_mode = st.segmented_control(
+    model_mode = st.selectbox(
         "Phiên bản mô hình",
         options=list(MODEL_OPTIONS.keys()),
-        selection_mode="single",
         key="model_mode",
         help="So sánh mô hình V6 mới (chuẩn hóa tiếng Việt + trọng số trường) với bản baseline.",
     )
-    if model_mode is None:
-        model_mode = "Mới (Chuẩn hóa TV + Trọng số trường)"
-
-    with st.container(horizontal=True):
-        st.button(
-            "Gợi ý sản phẩm",
-            type="primary",
-            icon=":material/search:",
-            width="stretch",
-            key="submit_btn",
-            on_click=mark_submitted,
-        )
-        st.button(
-            "Đặt lại",
-            icon=":material/restart_alt:",
-            width="stretch",
-            key="reset_btn",
-            on_click=reset_filters,
-        )
+    st.button(
+        "Đặt lại tìm kiếm",
+        icon=":material/restart_alt:",
+        width="stretch",
+        key="reset_btn",
+        on_click=reset_filters,
+    )
 
 coordinator = get_coordinator(MODEL_OPTIONS[model_mode])
 
-st.title("Demo hệ thống gợi ý đa tác tử", icon=":material/shopping_bag:")
+st.title("Gợi ý cho bạn", icon=":material/auto_awesome:")
+st.caption(f"Xin chào {active_user_name}. Tìm sản phẩm phù hợp với điều bạn đang cần.")
+
+with st.container(border=True):
+    st.subheader("Bạn đang tìm gì?", anchor=False)
+    st.caption("Chọn một sản phẩm làm điểm bắt đầu, nhập từ khóa, hoặc kết hợp cả hai.")
+    with st.form("product_search_form", border=False):
+        seed_col, query_col = st.columns([1, 1], gap="medium")
+        with seed_col:
+            seed_choice = st.selectbox(
+                "Sản phẩm bạn quan tâm",
+                options=[""] + [product.product_id for product in products],
+                format_func=lambda product_id: (
+                    "Không chọn sản phẩm"
+                    if not product_id
+                    else f"{products_by_id[product_id].title} · {product_id}"
+                ),
+                key="seed_choice",
+            )
+        with query_col:
+            preferences = st.text_input(
+                "Từ khóa hoặc sở thích",
+                placeholder="Ví dụ: tai nghe bluetooth pin lâu",
+                help="Có thể nhập tiếng Việt có dấu hoặc không dấu.",
+                key="preferences",
+            )
+        st.form_submit_button(
+            "Tìm gợi ý",
+            type="primary",
+            icon=":material/search:",
+            width="stretch",
+            on_click=mark_submitted,
+        )
+
 st.caption(
-    "Gợi ý sản phẩm theo nội dung catalog mẫu bằng TF-IDF và cosine similarity "
-    "(không dùng LLM, mọi xử lý chạy cục bộ)."
+    "Bản hiện tại gợi ý theo nội dung sản phẩm trong catalog mẫu. Tín hiệu từ lịch sử "
+    "tương tác của cộng đồng sẽ được kết nối khi backend và dữ liệu sẵn sàng."
 )
 
 selected_seed = products_by_id.get(seed_choice) if seed_choice else None
 if selected_seed is not None:
-    render_seed_card(selected_seed)
+    st.caption(f"Sản phẩm làm điểm bắt đầu: **{selected_seed.title}**")
 
 if st.session_state["has_submitted"]:
     if not seed_choice and not preferences.strip():
         st.warning(
-            "Hãy chọn một sản phẩm hoặc nhập từ khóa sở thích ở thanh bên.",
+            "Hãy chọn một sản phẩm hoặc nhập từ khóa sở thích.",
             title="Thiếu thông tin đầu vào",
             icon=":material/warning:",
         )
