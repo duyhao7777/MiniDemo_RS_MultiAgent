@@ -38,3 +38,10 @@ Các agent chạy đồng bộ trong một ứng dụng Python. Coordinator gọ
 - Coverage ở đây là tỷ lệ item trong catalog được hiển thị trong một request; không phải coverage tổng hợp qua nhiều người dùng.
 - Diversity và mean relevance là proxy metric; cần tập relevance labels để tính Precision@K/Recall@K/NDCG.
 
+## Điều phối và trace (thành viên 4)
+
+- `Coordinator.recommend()` giữ nguyên signature/ValueError cũ để tương thích `app.py` và test hiện có.
+- `Coordinator.recommend_with_trace()` chạy cùng pipeline nhưng đo `profile/retrieval/ranking/explanation/evaluation (ms)` và trả `RecommendTrace(num_candidates, num_ranked, extra)`.
+- `preferred_category` lạ không raise; ghi `extra["unknown_preferred_category"]`, bonus = 0. `candidates=[]` trả `([], zeros, extra={"empty_candidates": True})`.
+- Hợp đồng chi tiết: `docs/agent_contracts.md`. Ablation pipeline vs monolith: `python -m experiments.run_coordination_ablation`.
+
