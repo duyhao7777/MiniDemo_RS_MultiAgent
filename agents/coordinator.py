@@ -66,7 +66,7 @@ class CoordinatorAgent:
         preferences: str,
         preferred_category: str | None,
     ) -> tuple[str | None, str, str | None]:
-        seed_product_id = seed_product_id or None
+        seed_product_id = (seed_product_id or "").strip() or None
         preferences = (preferences or "").strip()
         if preferred_category is not None:
             preferred_category = preferred_category.strip() or None
@@ -78,12 +78,14 @@ class CoordinatorAgent:
         preferences: str = "",
         preferred_category: str | None = None,
         limit: int = 5,
+        only_preferred_category: bool = False,
     ) -> tuple[list[Recommendation], EvaluationMetrics]:
         recommendations, metrics, _ = self.recommend_with_trace(
             seed_product_id=seed_product_id,
             preferences=preferences,
             preferred_category=preferred_category,
             limit=limit,
+            only_preferred_category=only_preferred_category,
         )
         return recommendations, metrics
 
@@ -93,6 +95,7 @@ class CoordinatorAgent:
         preferences: str = "",
         preferred_category: str | None = None,
         limit: int = 5,
+        only_preferred_category: bool = False,
     ) -> tuple[list[Recommendation], EvaluationMetrics, RecommendTrace]:
         """Chạy full pipeline và trả thêm trace từng stage.
 
@@ -103,12 +106,12 @@ class CoordinatorAgent:
         total_start = time.perf_counter()
         if limit < 1:
             raise ValueError("limit must be at least 1")
-        if seed_product_id is not None and seed_product_id not in self._products_by_id:
-            raise ValueError(f"Unknown seed product_id: {seed_product_id}")
 
         seed_product_id, preferences, preferred_category = self._normalize_inputs(
             seed_product_id, preferences, preferred_category
         )
+        if seed_product_id is not None and seed_product_id not in self._products_by_id:
+            raise ValueError(f"Unknown seed product_id: {seed_product_id}")
         extra: dict = {}
         if preferred_category is not None and preferred_category not in self.categories:
             # Không raise để UI/demo không sập; RankingAgent sẽ cho bonus = 0.
@@ -121,7 +124,10 @@ class CoordinatorAgent:
         profile_ms = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()
-        candidates: list[Candidate] = self.catalog_agent.retrieve(profile)
+        category_filter = preferred_category if only_preferred_category else None
+        candidates: list[Candidate] = self.catalog_agent.retrieve(
+            profile, category_filter=category_filter
+        )
         retrieval_ms = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()

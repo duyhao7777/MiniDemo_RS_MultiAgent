@@ -22,6 +22,7 @@ class RecommenderConfig:
     field_weights: Mapping[str, float] | None = field(default=None)
     ngram_range: tuple[int, int] = (1, 2)
     sublinear_tf: bool = False
+    stop_words: str | None = None
     # Ranking: score = similarity * similarity_weight + category_bonus (nếu khớp).
     similarity_weight: float = 0.88
     category_bonus: float = 0.12
@@ -37,15 +38,18 @@ class RecommenderConfig:
                 raise ValueError("At least one field weight must be positive")
         if self.similarity_weight <= 0 or self.category_bonus < 0:
             raise ValueError("similarity_weight must be > 0 and category_bonus >= 0")
+        if self.stop_words not in (None, "english"):
+            raise ValueError("stop_words must be None or 'english'")
 
 
 # Mô hình ban đầu của prototype: TF-IDF trên văn bản ghép, strip_accents="unicode".
 BASELINE_CONFIG = RecommenderConfig(name="baseline")
 
-# Biến thể được chọn sau thí nghiệm (xem experiments/results.md). Trọng số trường
-# được chọn trên tập dev; kết quả báo cáo trên tập test riêng.
+# Biến thể được chọn sau thí nghiệm trên catalog Amazon All_Beauty (xem experiments/results.md).
+# Chọn theo NDCG@5 trên tập dev; kết quả báo cáo trên tập test riêng.
 DEFAULT_CONFIG = RecommenderConfig(
-    name="vi-norm+field-weights",
+    name="vi-norm+sublinear-tf+en-stopwords",
     normalize_vietnamese=True,
-    field_weights={"title": 1.0, "category": 1.0, "brand": 0.5, "description": 2.0, "tags": 2.0},
+    sublinear_tf=True,
+    stop_words="english",
 )

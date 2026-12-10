@@ -8,9 +8,9 @@ Bộ dữ liệu được trích xuất và làm sạch từ tập dữ liệu c
 - **Quyền riêng tư (Privacy):** Chỉ giữ lại mã `user_id` ẩn danh do Amazon/McAuley Lab mã hóa sẵn (không chứa tên, email, địa chỉ hay bất kỳ thông tin định danh cá nhân PII nào).
 
 ## 2. Thống kê tập dữ liệu (Dataset Summary)
-- **`data/catalog.csv` (200 sản phẩm, `P001` – `P200`):** Sản phẩm làm đẹp & chăm sóc cá nhân thực tế thuộc 6 danh mục: `Hair Care` (70), `Skin Care` (59), `Personal Care` (38), `Nail Care` (12), `Makeup` (12), `Fragrance` (9).
-- **`data/users.csv` (54 người dùng, `U001` – `U054`):** Người dùng thực tế đã có tối thiểu 2 giao dịch xác thực (`verified_purchase=True`) trong tập 200 sản phẩm trên.
-- **`data/user_interactions.csv` (132 lượt tương tác):** Lịch sử mua/đánh giá thực tế theo thời gian giữa `user_id` và `product_id`.
+- **`data/catalog.csv` (200 sản phẩm, `P001` – `P200`):** Sản phẩm làm đẹp & chăm sóc cá nhân thực tế thuộc 6 danh mục: `Hair Care` (51), `Skin Care` (46), `Makeup` (31), `Personal Care` (30), `Nail Care` (25), `Fragrance` (17).
+- **`data/users.csv` (52 người dùng, `U001` – `U052`):** Người dùng thực tế đã có tối thiểu 2 giao dịch xác thực (`verified_purchase=True`) trong tập 200 sản phẩm trên.
+- **`data/user_interactions.csv` (117 lượt tương tác):** Lịch sử mua/đánh giá thực tế theo thời gian giữa `user_id` và `product_id`.
 
 ## 3. Quy trình tái tạo dữ liệu (Data Pipeline)
 Dữ liệu được stream trực tiếp từ Hugging Face (không cần tải file gốc hàng trăm MB về máy) và xuất ra 3 file CSV chuẩn thông qua script:

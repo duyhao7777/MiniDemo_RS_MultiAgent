@@ -1,133 +1,118 @@
 ﻿user_id,product_id,rating,verified_purchase,timestamp,review_title
-U001,P042,4.0,True,2018-10-17,Not 100% sure how safe it is particularly for damaged feet.
-U001,P029,5.0,True,2021-04-15,Exactly as described super kawaii!
-U002,P023,5.0,True,2020-01-05,very pretty
-U002,P043,5.0,True,2021-05-02,soft!
-U003,P147,5.0,True,2022-08-23,So Fabulous!
-U003,P174,4.0,True,2023-01-05,Nice Formula!
-U004,P119,5.0,True,2020-09-20,This is a must in every ladies makeup kit.
-U004,P047,5.0,True,2021-06-30,Best for sensitive eyes
-U005,P102,5.0,True,2020-03-09,A lil runny
-U005,P068,5.0,True,2020-03-09,Recommend
-U006,P144,2.0,True,2020-05-27,watering eyes running nose headache
-U006,P117,4.0,True,2021-09-18,Brown hair shampoo & conditioner
-U007,P017,5.0,True,2018-11-13,Love!
-U007,P111,3.0,True,2021-12-01,No dif than all other clear coats
-U008,P090,4.0,True,2019-04-12,cold jade feels good on face
-U008,P057,5.0,True,2019-06-21,great tool in helping to maintain a healthy mouth
-U008,P002,5.0,True,2021-07-09,"highly versatile, well made, effective shower cap. Fits my large head, and all my hair"
-U009,P184,2.0,True,2021-09-20,Gross
-U009,P077,2.0,True,2021-09-22,Poorly designed top
-U009,P037,4.0,True,2022-02-08,Nice scent
-U009,P025,3.0,True,2022-11-28,It didn't work for me
-U010,P030,5.0,True,2015-10-12,"Love! Easy, affordable, effective."
-U010,P161,5.0,True,2017-07-07,Works great for extending life of perfume samples and for diluting perfumes that are too strong.
-U010,P011,3.0,True,2018-06-05,Mildly effective at best
-U011,P050,5.0,True,2015-11-18,Cooling and Calming
-U011,P065,5.0,True,2017-01-03,Man Sized Minty Lip Balm
-U011,P040,5.0,True,2021-02-27,Fine Mist of Oil Creates a Glistening Shine
-U011,P096,5.0,True,2021-10-21,Body Lotion That Also Works As A Hand Cream!
-U011,P167,5.0,True,2022-05-17,Soothing Comfort - A Hand Cream That Exceeds Expectations!
-U011,P080,5.0,True,2022-07-17,A Surreal Dreamy Experience – Say Goodbye to Anxiety and Hello to Confidence!
-U012,P070,2.0,True,2018-01-29,For my golden I’d not re-order.
-U012,P195,5.0,True,2018-08-18,Great BIG bar!
-U012,P131,5.0,True,2019-09-24,"Big bar, well made, last’s long smells divine"
-U012,P007,5.0,True,2022-07-01,Good
-U013,P006,5.0,True,2017-11-09,My Favorite Hairspray!
-U013,P140,5.0,True,2017-11-09,Great Drill
-U013,P035,5.0,True,2020-02-19,My Favorite Eyebrow Makeup
-U014,P134,3.0,True,2016-03-25,Meh....
-U014,P168,2.0,True,2020-05-08,Didn't last
-U015,P091,5.0,True,2013-05-18,You either love it or hate it
-U015,P004,5.0,True,2015-08-19,Love this stuff!
-U015,P141,5.0,True,2017-04-11,Good for Nail Art
-U015,P005,4.0,True,2017-07-25,Nice set
-U016,P072,5.0,True,2015-12-23,"Seriously, ditch the pouf. You NEED this :)"
-U016,P170,5.0,True,2016-09-24,"GREAT TRAVEL BOTTLES! Tested, used, durable, affordable, GREAT SELLER!"
-U017,P003,5.0,True,2017-10-05,COol
-U017,P146,4.0,True,2018-02-24,Good
-U018,P049,5.0,True,2012-12-28,Spouse loves it
-U018,P145,3.0,True,2019-08-23,Cute
-U019,P127,5.0,True,2015-02-15,Terrific results from a very unique design
-U019,P101,5.0,True,2016-09-07,"A terrfic item that is handy, clever & actually works"
-U020,P008,5.0,True,2019-10-11,Looks like a good rain bonnet
-U020,P072,5.0,True,2021-02-07,Love it! Exfoliating
-U021,P055,5.0,True,2016-06-23,Tasty Coffee Drops in a Tin
-U021,P095,5.0,True,2016-12-19,Five Stars
-U021,P099,5.0,True,2017-02-12,Five Stars
-U021,P191,5.0,True,2018-12-07,Amazing storage drawer – I just loved it!
-U022,P172,1.0,True,2019-01-10,Doesn't Work
-U022,P163,4.0,True,2022-03-05,Just like the picture
-U023,P075,5.0,True,2015-10-15,Five Stars
-U023,P076,4.0,True,2018-02-19,Four Stars
-U023,P109,5.0,True,2021-02-09,Exactly as advertised
-U024,P108,3.0,True,2016-07-29,Seems good for the price.
-U024,P100,5.0,True,2017-06-28,Nice...
-U024,P071,5.0,True,2018-04-24,"Nice...easy to use, works well!"
-U025,P179,3.0,True,2018-07-28,dull
-U025,P088,3.0,True,2020-08-22,Takes a long time to work.
-U026,P124,5.0,True,2018-12-15,Five Stars
-U026,P082,5.0,True,2019-08-01,Dazzling!
-U027,P192,5.0,True,2016-10-18,YOU WILL LOVE THIS.
-U027,P089,5.0,True,2022-10-02,WORKS
-U028,P181,4.0,True,2016-05-21,Four Stars
-U028,P196,4.0,True,2018-01-10,Rec'd
-U029,P010,5.0,True,2017-01-14,Best tool for dry heels!
-U029,P193,5.0,True,2019-07-04,"A very elegant feeling, buttery cream that helps with arthritic pains...."
-U030,P152,5.0,True,2018-04-10,Five Stars
-U030,P118,5.0,True,2018-04-10,Five Stars
-U031,P081,5.0,True,2019-10-21,Vaseline blue seal vitamin E
-U031,P016,5.0,True,2021-11-20,Important to know -does it work? Attraction Room
-U032,P032,5.0,True,2019-02-27,Good value
-U032,P056,5.0,True,2022-10-12,Amazing quality set for the price!
-U033,P140,5.0,True,2017-09-24,Perfect pedicures!
-U033,P051,1.0,True,2020-10-18,Leaves Hair in Snarls!
-U034,P072,5.0,True,2019-12-02,Work great
-U034,P020,4.0,True,2020-05-20,Great shower caps.
-U035,P054,5.0,True,2019-04-26,Well worth the money
-U035,P087,5.0,True,2021-02-15,"Excellent, dense wig"
-U036,P044,5.0,True,2019-08-14,Perfect
-U036,P187,5.0,True,2019-10-06,Love these
-U036,P194,5.0,True,2019-10-08,Great product
-U037,P150,5.0,True,2014-06-14,pretty bracelet
-U037,P068,5.0,True,2019-09-24,Bought it for splitting nail
-U038,P013,2.0,True,2017-12-08,Not worth it at all
-U038,P041,3.0,True,2018-03-29,Not really worth the money
-U039,P142,5.0,True,2017-01-15,Five Stars
-U039,P028,2.0,True,2017-12-02,Two Stars
-U040,P034,3.0,True,2015-10-21,Three Stars
-U040,P036,5.0,True,2015-10-21,Five Stars
-U041,P126,5.0,True,2013-03-01,As a scrub - 2 stars; as a scented body wash - TEN ********** !!!!
-U041,P066,3.0,True,2013-03-04,It's changed a bit
-U041,P018,4.0,True,2017-07-09,Good
-U042,P162,5.0,True,2015-06-27,so relaxing and soothing
-U042,P053,5.0,True,2016-03-26,Love it
-U042,P068,5.0,True,2019-07-05,works for me
-U042,P039,5.0,True,2020-04-21,cute
-U043,P118,5.0,True,2019-09-16,Almost like in the dentist office
-U043,P149,5.0,True,2021-12-27,Best shampoo
-U044,P136,2.0,True,2014-10-16,Not as expected
-U044,P083,1.0,True,2015-10-23,Four Stars
-U044,P182,4.0,True,2016-07-03,Great for sensitive skin
-U045,P189,2.0,True,2020-01-18,Whatever! I’ve had better
-U045,P148,5.0,True,2020-09-30,I love this scent
-U045,P123,3.0,True,2020-11-10,Meh...
-U046,P073,5.0,True,2015-08-17,I love this! It saves counter space and it was ...
-U046,P009,4.0,True,2021-05-12,Works but not sure about a whole day
-U047,P138,5.0,True,2013-10-10,My first choice
-U047,P053,5.0,True,2016-03-16,Happy
-U048,P112,4.0,True,2021-06-04,Mail art brushes
-U048,P086,2.0,True,2021-08-23,Clear stamper
-U049,P062,5.0,True,2019-06-28,Great Size
-U049,P033,5.0,True,2022-04-20,Excellent case and good construction
-U050,P084,5.0,True,2017-02-08,Good price
-U050,P012,2.0,True,2017-02-25,Two Stars
-U050,P180,5.0,True,2017-10-15,Five Stars
-U051,P085,5.0,True,2015-03-09,Five Stars
-U051,P165,5.0,True,2016-03-09,"This is truly a fantastic oil, I used it on the face to ..."
-U052,P069,5.0,True,2019-04-13,Great clean taste...delicious!!
-U052,P078,5.0,True,2022-09-21,Lovely 😍
-U053,P132,5.0,True,2020-02-07,Good value
-U053,P157,4.0,True,2020-06-01,Big suction power
-U054,P007,5.0,True,2014-01-17,really helps dry nails but still gives color !
-U054,P200,5.0,True,2014-03-27,excellent product
+U001,P057,4.0,True,2018-10-17,Not 100% sure how safe it is particularly for damaged feet.
+U001,P042,5.0,True,2021-04-15,Exactly as described super kawaii!
+U002,P033,5.0,True,2020-01-05,very pretty
+U002,P058,5.0,True,2021-05-02,soft!
+U003,P190,5.0,True,2020-09-20,This is a must in every ladies makeup kit.
+U003,P062,5.0,True,2021-06-30,Best for sensitive eyes
+U004,P162,5.0,True,2020-03-09,A lil runny
+U004,P100,5.0,True,2020-03-09,Recommend
+U005,P024,5.0,True,2018-11-13,Love!
+U005,P174,3.0,True,2021-12-01,No dif than all other clear coats
+U006,P137,4.0,True,2019-04-12,cold jade feels good on face
+U006,P080,5.0,True,2019-06-21,great tool in helping to maintain a healthy mouth
+U006,P001,5.0,True,2021-07-09,"highly versatile, well made, effective shower cap. Fits my large head, and all my hair"
+U007,P114,2.0,True,2021-09-22,Poorly designed top
+U007,P051,4.0,True,2022-02-08,Nice scent
+U007,P035,3.0,True,2022-11-28,It didn't work for me
+U008,P043,5.0,True,2015-10-12,"Love! Easy, affordable, effective."
+U008,P016,3.0,True,2018-06-05,Mildly effective at best
+U009,P068,5.0,True,2015-11-18,Cooling and Calming
+U009,P055,5.0,True,2021-02-27,Fine Mist of Oil Creates a Glistening Shine
+U009,P153,5.0,True,2021-10-21,Body Lotion That Also Works As A Hand Cream!
+U009,P119,5.0,True,2022-07-17,A Surreal Dreamy Experience – Say Goodbye to Anxiety and Hello to Confidence!
+U010,P101,2.0,True,2018-01-29,For my golden I’d not re-order.
+U010,P010,5.0,True,2022-07-01,Good
+U011,P009,5.0,True,2017-11-09,My Favorite Hairspray!
+U011,P049,5.0,True,2020-02-19,My Favorite Eyebrow Makeup
+U012,P139,5.0,True,2013-05-18,You either love it or hate it
+U012,P005,5.0,True,2015-08-19,Love this stuff!
+U013,P200,5.0,True,2015-02-15,Terrific results from a very unique design
+U013,P161,5.0,True,2016-09-07,"A terrfic item that is handy, clever & actually works"
+U014,P012,5.0,True,2019-10-11,Looks like a good rain bonnet
+U014,P106,5.0,True,2021-02-07,Love it! Exfoliating
+U015,P152,5.0,True,2016-12-19,Five Stars
+U015,P159,5.0,True,2017-02-12,Five Stars
+U016,P112,5.0,True,2015-10-15,Five Stars
+U016,P113,4.0,True,2018-02-19,Four Stars
+U016,P172,5.0,True,2021-02-09,Exactly as advertised
+U017,P170,3.0,True,2016-07-29,Seems good for the price.
+U017,P160,5.0,True,2017-06-28,Nice...
+U017,P102,5.0,True,2018-04-24,"Nice...easy to use, works well!"
+U018,P197,5.0,True,2018-12-15,Five Stars
+U018,P122,5.0,True,2019-08-01,Dazzling!
+U019,P121,5.0,True,2019-10-21,Vaseline blue seal vitamin E
+U019,P023,5.0,True,2021-11-20,Important to know -does it work? Attraction Room
+U020,P046,5.0,True,2019-02-27,Good value
+U020,P079,5.0,True,2022-10-12,Amazing quality set for the price!
+U021,P073,5.0,True,2019-04-26,Well worth the money
+U021,P133,5.0,True,2021-02-15,"Excellent, dense wig"
+U022,P018,2.0,True,2017-12-08,Not worth it at all
+U022,P056,3.0,True,2018-03-29,Not really worth the money
+U023,P048,3.0,True,2015-10-21,Three Stars
+U023,P050,5.0,True,2015-10-21,Five Stars
+U024,P199,5.0,True,2013-03-01,As a scrub - 2 stars; as a scented body wash - TEN ********** !!!!
+U024,P098,3.0,True,2013-03-04,It's changed a bit
+U024,P028,4.0,True,2017-07-09,Good
+U025,P071,5.0,True,2016-03-26,Love it
+U025,P100,5.0,True,2019-07-05,works for me
+U025,P053,5.0,True,2020-04-21,cute
+U026,P108,5.0,True,2015-08-17,I love this! It saves counter space and it was ...
+U026,P014,4.0,True,2021-05-12,Works but not sure about a whole day
+U027,P175,4.0,True,2021-06-04,Mail art brushes
+U027,P130,2.0,True,2021-08-23,Clear stamper
+U028,P090,5.0,True,2019-06-28,Great Size
+U028,P047,5.0,True,2022-04-20,Excellent case and good construction
+U029,P127,5.0,True,2017-02-08,Good price
+U029,P017,2.0,True,2017-02-25,Two Stars
+U030,P181,4.0,True,2022-10-15,Husband complimented
+U030,P107,5.0,True,2023-01-02,Husband loves
+U031,P182,3.0,True,2016-04-06,Three Stars
+U031,P144,3.0,True,2016-09-24,Three Stars
+U032,P187,5.0,True,2019-01-27,Keeps brunettes looking good....longer
+U032,P010,5.0,True,2021-01-28,"Want healthy nails? Then don’t hesitate, get this."
+U033,P046,5.0,True,2020-12-24,Pretty and not too dark
+U033,P168,1.0,True,2021-03-26,Collapses during use
+U034,P013,5.0,True,2020-02-25,Beautiful Scent from the 1960s
+U034,P027,5.0,True,2022-02-28,She is Beautiful 😍!
+U034,P011,4.0,True,2022-06-11,Lovely 😍
+U035,P157,5.0,True,2016-08-25,Five Stars
+U035,P037,5.0,True,2017-06-23,Five Stars
+U036,P040,5.0,True,2018-11-13,Love it
+U036,P124,2.0,True,2021-05-12,Not quite like photo but...
+U037,P076,1.0,True,2021-04-07,Missing toothbrush
+U037,P179,1.0,True,2021-06-04,Missing pieces
+U038,P025,5.0,True,2016-04-21,Nice
+U038,P188,5.0,True,2016-04-29,A must have for girls
+U039,P185,5.0,True,2017-12-23,WORKS GREAT!
+U039,P075,5.0,True,2019-08-20,MATTE BLACK WORKS LIKE A CHARM!
+U040,P171,5.0,True,2014-06-12,great LED lamp purchase
+U040,P067,5.0,True,2015-08-01,Great product!
+U041,P092,5.0,True,2016-04-07,Healed the eczema on my hands after nothing else did
+U041,P026,5.0,True,2020-10-15,Finally! A large version of my favorite clips!
+U042,P072,5.0,True,2019-06-27,Works wonders
+U042,P109,5.0,True,2021-03-01,Soft on teeth and gums. Helps with gingivitis sensitivity
+U043,P082,5.0,True,2014-06-02,Toothpaste that whitens teeth
+U043,P020,5.0,True,2014-08-31,Five Stars
+U043,P141,5.0,True,2021-11-26,great wipes
+U044,P158,5.0,True,2013-09-03,teriffic
+U044,P077,5.0,True,2022-05-12,I've noticed less hair growth.
+U045,P149,3.0,True,2021-05-02,Very Very Tiny
+U045,P131,5.0,True,2021-06-24,MY NEW FAVORITE SHADE
+U046,P105,5.0,True,2016-03-15,Five Stars
+U046,P138,5.0,True,2016-04-08,⭐⭐⭐⭐
+U047,P132,3.0,True,2020-09-12,The clear winner for my hair
+U047,P004,1.0,True,2021-03-11,One of these things is not like the other
+U048,P180,5.0,True,2016-09-27,My 3 year old son didn't complain. I bought ...
+U048,P126,5.0,True,2020-02-20,Good for bags under eyes
+U049,P054,5.0,True,2020-03-07,A great buy
+U049,P008,5.0,True,2020-03-07,A Beautiful Shadow!!
+U049,P165,5.0,True,2021-09-26,This works great!
+U050,P157,4.0,True,2017-12-30,"Great quality, very easy to handle"
+U050,P038,5.0,True,2019-01-11,Great
+U051,P178,5.0,True,2019-11-09,Beautiful!
+U051,P006,5.0,True,2021-01-01,Not like pic but ok
+U052,P078,5.0,True,2014-09-25,Pretty Pricey But Worth It!
+U052,P136,4.0,True,2016-01-26,"Great item, but there are more affordable alternatives"
+U052,P145,4.0,True,2021-03-14,"Good ingredients, not perfect"
+U052,P103,4.0,True,2022-10-20,Works pretty good on dry 4C

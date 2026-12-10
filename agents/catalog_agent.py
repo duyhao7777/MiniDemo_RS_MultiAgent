@@ -71,6 +71,7 @@ class CatalogAgent:
             lowercase=True,
             token_pattern=r"(?u)\b\w+\b",
             sublinear_tf=self.config.sublinear_tf,
+            stop_words=self.config.stop_words,
         )
 
     def _prepare(self, text: str) -> str:

@@ -23,11 +23,11 @@ python -m pytest
 ## Cách hoạt động
 
 1. **Profile Agent** tạo truy vấn từ sản phẩm nguồn và sở thích.
-2. **Catalog Agent** chuẩn hóa tiếng Việt (bỏ dấu, kể cả `đ` → `d`), mã hóa từng trường title/category/brand/description/tags bằng TF-IDF (unigram + bigram) với trọng số riêng, tính cosine similarity có trọng số và tìm ứng viên.
+2. **Catalog Agent** chuẩn hóa văn bản (bỏ dấu, kể cả `đ` → `d`), mã hóa bằng TF-IDF (unigram + bigram; `DEFAULT_CONFIG` bật `sublinear_tf=True` và `stop_words="english"` cho dữ liệu `All_Beauty`, đồng thời vẫn hỗ trợ tách trọng số theo từng trường trong `RecommenderConfig`) và tính cosine similarity để tìm ứng viên.
 3. **Ranking Agent** xếp hạng theo độ tương đồng; danh mục ưu tiên được cộng điểm nhẹ.
-4. **Explanation Agent** tạo lý do từ danh mục/tag chung hoặc độ tương đồng.
+4. **Explanation Agent** tạo lý do từ danh mục/thương hiệu/tag/từ khóa chung hoặc độ tương đồng.
 5. **Evaluation Agent** tính coverage, độ đa dạng nội tại và độ liên quan trung bình của danh sách hiện tại.
-6. **Coordinator Agent** điều phối các agent, loại sản phẩm nguồn và trả kết quả cho giao diện.
+6. **Coordinator Agent** chuẩn hóa input, điều phối các agent (hỗ trợ lọc cứng `only_preferred_category`), loại sản phẩm nguồn và trả kết quả cho giao diện.
 
 Đây là các agent chuyên môn nhẹ, xác định và có thể lặp lại; không phải LLM tự trị. TF-IDF được fit trên catalog nhỏ khi ứng dụng khởi tạo, không cần tải mô hình hay dịch vụ bên ngoài.
 
@@ -68,48 +68,57 @@ Prototype ban đầu đã có thể chạy. Phân công dưới đây tập trun
 
 ## Mô hình gợi ý: thí nghiệm và kết quả (thành viên 3)
 
-Cấu hình mô hình nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` là biến thể được chọn và đang dùng trong ứng dụng. Chuẩn hóa tiếng Việt ở [agents/text_processing.py](agents/text_processing.py).
+Cấu hình mô hình nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` (`vi-norm+sublinear-tf+en-stopwords`) là biến thể tốt nhất được chọn trên split `dev` của bộ Amazon `All_Beauty` và đang dùng trong ứng dụng. Chuẩn hóa văn bản ở [agents/text_processing.py](agents/text_processing.py).
 
-Chạy lại thí nghiệm (khoảng 15 giây):
+Chạy lại thí nghiệm so sánh cấu hình (khoảng 1.5 phút) và đánh giá trên lịch sử mua thật:
 
 ```powershell
 python -m experiments.run_experiments
+python -m experiments.eval_interactions --k 10
+python -m experiments.run_coordination_ablation
 ```
 
-Script đánh giá mọi biến thể trên cùng catalog và cùng tập query [experiments/queries.json](experiments/queries.json) (26 query: tự do có dấu/không dấu, theo sản phẩm seed và kết hợp; nhãn phân cấp 0/1/2). Trọng số trường chỉ được grid search trên split **dev**; split **test** dùng để báo cáo. Kết quả đầy đủ: [experiments/results.md](experiments/results.md).
+Script `run_experiments` đánh giá mọi biến thể trên [data/catalog.csv](data/catalog.csv) (200 sản phẩm Amazon `All_Beauty`) và [experiments/queries.json](experiments/queries.json) (24 query: tự do tiếng Anh, theo sản phẩm seed và kết hợp; nhãn phân cấp 0/1/2). Trọng số trường chỉ được grid search trên split **dev** (12 query); split **test** (12 query) dùng để báo cáo. Kết quả đầy đủ: [experiments/results.md](experiments/results.md).
 
-Kết quả trên split test (13 query, K = 5):
+Kết quả trên split test (12 query, K = 5):
 
 | Biến thể | P@5 | R@5 | NDCG@5 | MRR |
 |---|---|---|---|---|
-| V0 baseline (TF-IDF văn bản ghép) | 0.477 | 0.882 | 0.867 | 0.910 |
-| V1 + chuẩn hóa tiếng Việt | 0.477 | 0.888 | 0.919 | 0.962 |
-| V3 + chuẩn hóa + sublinear TF | 0.477 | 0.888 | 0.928 | 0.962 |
-| V4 + chuẩn hóa + TF-IDF theo trường (trọng số bằng nhau) | 0.462 | 0.867 | 0.870 | 0.865 |
-| **V6 + chuẩn hóa + trọng số trường tối ưu trên dev** (mặc định) | 0.462 | 0.867 | **0.940** | **1.000** |
+| V0 baseline (TF-IDF văn bản ghép) | 0.400 | 0.562 | 0.697 | 0.875 |
+| V2 + chuẩn hóa + unigram | 0.417 | 0.583 | 0.713 | 0.892 |
+| V3 + chuẩn hóa + sublinear TF | 0.433 | 0.604 | 0.719 | 0.896 |
+| **V4 + chuẩn hóa + sublinear TF + English stop-words** (mặc định) | **0.467** | **0.646** | **0.772** | **0.917** |
+| V7 + chuẩn hóa + trọng số trường tối ưu trên dev | 0.367 | 0.514 | 0.639 | 0.833 |
+
+Đánh giá bổ sung trên lịch sử tương tác thực tế [data/user_interactions.csv](data/user_interactions.csv) (42 người dùng có tương tác tích cực `rating >= 4.0`, dùng sản phẩm đầu làm seed, K = 10):
+
+| Biến thể | HitRate@10 | Recall@10 | NDCG@10 | MRR |
+|---|---|---|---|---|
+| V0 baseline | 0.143 | 0.143 | 0.086 | 0.069 |
+| `DEFAULT_CONFIG` (`sublinear-tf` + `en-stopwords`) | 0.071 | 0.071 | 0.071 | 0.071 |
+| `fields-weighted` (`title=3, category=1, brand=0, description=2, tags=1`) | 0.190 | 0.163 | 0.093 | 0.076 |
 
 Nhận xét:
 
-- Baseline dùng `strip_accents="unicode"` nhưng không đổi `đ` thành `d`, nên truy vấn có dấu như "điện thoại", "đi làm" không khớp catalog không dấu. Chuẩn hóa tiếng Việt là cải thiện lớn và rõ ràng nhất (NDCG@5 test 0.867 → 0.919).
-- Tách trường với trọng số bằng nhau không giúp; cần chọn trọng số (title=1, category=1, brand=0.5, description=2, tags=2). V6 được chọn theo NDCG@5 trên dev (tiêu chí đặt trước), cho NDCG/MRR test cao nhất nhưng P@5/R@5 thấp hơn V1/V3 một chút.
-- Tập query nhỏ (13 query mỗi split), nhãn do người phát triển mô hình tự gán nên có thể thiên lệch; chênh lệch vài phần trăm chỉ tương ứng với một hai query. Cần xác nhận lại trên tập đánh giá độc lập của thành viên 6 và dữ liệu của thành viên 2 trước khi chốt số liệu cho báo cáo.
-- Hạn chế còn lại: chưa tách từ tiếng Việt, nên "làm" trong "đi làm" vẫn khớp "làm khô"/"làm đẹp"; chưa có từ đồng nghĩa ("smartphone" và "điện thoại").
+- Trên catalog tiếng Anh dài/nhiều từ marketing của Amazon `All_Beauty`, kết hợp `sublinear_tf=True` (giảm độ lệch do lặp từ trong mô tả) và `stop_words="english"` giúp **V4** vượt trội trên cả tập `dev` (`NDCG@5 = 0.853`) lẫn `test` (`NDCG@5 = 0.772`, `MRR = 0.917`).
+- Ngược lại, tách riêng TF-IDF theo từng trường lại làm giảm điểm khớp query ngữ nghĩa trên bộ `All_Beauty` (vì từ khóa có thể nằm ở `title` của sản phẩm này nhưng nằm ở `description` của sản phẩm khác), tuy nhiên lại tăng `HitRate@10` khi dự đoán các món khác loại cùng danh mục trong `user_interactions.csv`.
+- Hàm `normalize_vietnamese` (đổi `đ` → `d`, bỏ dấu) vẫn được giữ và kiểm thử độc lập trên fixture tiếng Việt trong `tests/test_model.py` để đảm bảo khả năng xử lý tiếng Việt nếu mở rộng catalog đa ngôn ngữ.
 
-`tests/test_model.py` kiểm tra chuẩn hóa, cấu hình, trọng số ranking, các metric và kiểm thử hồi quy: mô hình mặc định không được kém baseline trên split test.
+`tests/test_model.py` kiểm tra chuẩn hóa tiếng Việt, cấu hình, trọng số ranking, các metric và kiểm thử hồi quy: mô hình mặc định không được kém baseline trên split test.
 
 ## Dữ liệu và đánh giá
 
-Catalog thương mại điện tử tổng hợp (sản phẩm, danh mục, thương hiệu, mô tả, tag) được viết riêng cho demo; không chứa dữ liệu khách hàng và không sao chép từ dataset bên ngoài. Dữ liệu phát hành theo **CC0 1.0**; xem [data/README.md](data/README.md). Mã nguồn phát hành theo MIT: [LICENSE](LICENSE).
+Dữ liệu hiện tại gồm **200 sản phẩm** ([data/catalog.csv](data/catalog.csv)), **52 hồ sơ người dùng ẩn danh** ([data/users.csv](data/users.csv)) và **117 lượt tương tác xác thực** ([data/user_interactions.csv](data/user_interactions.csv)), được trích xuất và làm sạch từ tập dữ liệu công khai **Amazon Reviews 2023 (`All_Beauty`)** qua [scripts/prepare_amazon_dataset.py](scripts/prepare_amazon_dataset.py) cho mục đích nghiên cứu học thuật; chi tiết nguồn gốc và schema xem [data/README.md](data/README.md). Mã nguồn phát hành theo MIT: [LICENSE](LICENSE).
 
-Các metric mô tả dưới đây không thay thế đánh giá trên hành vi mua hàng thực:
+Các metric hiển thị trên giao diện không thay thế đánh giá ranking offline:
 
 - **Catalog coverage**: số sản phẩm được gợi ý / tổng số sản phẩm.
 - **Intra-list diversity**: 1 - cosine similarity trung bình giữa các cặp sản phẩm được gợi ý.
 - **Mean relevance**: cosine similarity trung bình giữa truy vấn người dùng và sản phẩm được xếp hạng.
 
-Ứng dụng chưa có nhãn relevance hay lịch sử giao dịch, nên giao diện không hiện Precision@K, Recall@K hoặc NDCG; các metric này chỉ được tính offline trên tập query sơ bộ ở mục trên. Để đánh giá offline nghiêm túc, cần bổ sung tập kiểm thử có nhãn relevance và chia train/test theo thời gian.
+Đánh giá Precision@K, Recall@K, NDCG@K và MRR được thực hiện offline thông qua `experiments/run_experiments.py` và `experiments/eval_interactions.py`.
 
 ## Kiểm tra
 
-GitHub Actions chạy pytest trên Python 3.10 và 3.12 khi push/pull request. Unit test bao gồm loại trừ sản phẩm nguồn, thứ tự xếp hạng, truy vấn tự do, ưu tiên danh mục và metric cơ bản.
+GitHub Actions chạy pytest trên Python 3.10 và 3.12 khi push/pull request. Bộ kiểm thử gồm 39 test case bao gồm điều phối (`CoordinatorAgent`), tải dữ liệu (`Catalog`, `Users`, `UserInteractions`), chuẩn hóa tiếng Việt, mô hình/metric xếp hạng, giải thích, và kiểm thử luồng giao diện Streamlit (`AppTest`).
 

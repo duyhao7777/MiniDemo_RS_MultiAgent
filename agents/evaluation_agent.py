@@ -31,9 +31,7 @@ class EvaluationAgent:
         total = len(catalog_agent.products)
         return self.evaluate_with_similarity(
             recommendations,
-            similarity_fn=catalog_agent.similarity_between_products
-            if hasattr(catalog_agent, "similarity_between_products")
-            else catalog_agent.similarity_between,
+            similarity_fn=catalog_agent.similarity_between,
             total_count=total,
         )
 

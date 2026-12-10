@@ -23,8 +23,9 @@ REVIEW_URL = (
     "resolve/main/raw/review_categories/All_Beauty.jsonl"
 )
 
-MAX_REVIEW_LINES = 150_000
+MAX_REVIEW_LINES = 200_000
 MAX_PRODUCTS = 200
+MAX_CANDIDATE_ASINS = 1_000
 MIN_INTERACTIONS_PER_USER = 2
 USD_TO_VND = 25_000
 
@@ -40,19 +41,39 @@ def _slugify(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
 
 
-def _infer_category(title: str, description: str, features: list[str]) -> str:
-    text = f"{title} {description} {' '.join(features)}".lower()
-    if any(k in text for k in ("shampoo", "conditioner", "hair", "scalp", "wig", "comb", "brush")):
-        return "Hair Care"
-    if any(k in text for k in ("skin", "cream", "serum", "lotion", "moisturizer", "cleanser", "face", "facial", "acne")):
-        return "Skin Care"
-    if any(k in text for k in ("lipstick", "mascara", "eyeliner", "eyeshadow", "foundation", "makeup", "lip", "blush", "concealer")):
-        return "Makeup"
-    if any(k in text for k in ("nail", "polish", "manicure", "pedicure", "cuticle")):
+def _match_category_text(text: str) -> str | None:
+    if any(k in text for k in ("nail polish", "nail lacquer", "manicure", "pedicure", "cuticle", "nail")):
         return "Nail Care"
-    if any(k in text for k in ("perfume", "cologne", "fragrance", "scent", "eau de")):
+    if any(k in text for k in ("lipstick", "mascara", "eyeliner", "eyeshadow", "foundation", "makeup", "lip gloss", "blush", "concealer", "eyebrow")):
+        return "Makeup"
+    if any(k in text for k in ("shampoo", "conditioner", "hairspray", "detangler", "hairbrush", "hair brush", "hair", "scalp", "wig", "comb")):
+        return "Hair Care"
+    if any(k in text for k in ("perfume", "cologne", "fragrance", "eau de", "scent")):
         return "Fragrance"
-    return "Personal Care"
+    if any(k in text for k in ("skin", "cream", "serum", "lotion", "moisturizer", "cleanser", "face", "facial", "acne", "sunscreen")):
+        return "Skin Care"
+    return None
+
+
+def _infer_category(title: str, description: str, features: list[str]) -> str:
+    # Ưu tiên khớp trên title trước để tránh mô tả dài chứa từ khóa phụ gây nhầm ngành hàng.
+    title_match = _match_category_text(title.lower())
+    if title_match is not None:
+        return title_match
+    combined = f"{title} {description} {' '.join(features)}".lower()
+    return _match_category_text(combined) or "Personal Care"
+
+
+def _is_clean_beauty_item(title: str, description: str) -> bool:
+    if sum(c.isascii() and c.isalpha() for c in description) < 15:
+        return False
+    title_lower = title.lower()
+    combined = f"{title} {description}".lower()
+    food_terms = ("seasoning", "cajun", "candy", "snack", "tea bag", "bag box", "coffee deluxe")
+    beauty_terms = ("skin", "hair", "face", "nail", "makeup", "cream", "lotion", "serum", "shampoo", "soap", "shave", "scrub", "lip")
+    if any(term in title_lower for term in food_terms) and not any(b in combined for b in beauty_terms):
+        return False
+    return True
 
 
 def _extract_tags(category: str, brand: str, title: str, features: list[str]) -> str:
@@ -103,7 +124,7 @@ def build_amazon_dataset(root: Path) -> None:
         if len(by_asin) >= 3:
             active_users[uid] = list(by_asin.values())
             target_asins.update(by_asin.keys())
-            if len(target_asins) >= 600:
+            if len(target_asins) >= MAX_CANDIDATE_ASINS:
                 break
 
     print(
@@ -120,9 +141,10 @@ def build_amazon_dataset(root: Path) -> None:
             if asin not in target_asins:
                 continue
             title = str(rec.get("title") or "").strip()
-            desc_list = rec.get("description") or []
-            feat_list = rec.get("features") or []
-            if not title or (not desc_list and not feat_list):
+            desc_list = [str(d).strip() for d in (rec.get("description") or []) if str(d).strip()]
+            feat_list = [str(f).strip() for f in (rec.get("features") or []) if str(f).strip()]
+            full_desc = " ".join(desc_list) if desc_list else " ".join(feat_list)
+            if not title or not full_desc or not _is_clean_beauty_item(title, full_desc):
                 continue
             meta_by_asin[asin] = rec
             if len(meta_by_asin) >= MAX_PRODUCTS:
@@ -225,7 +247,7 @@ def build_amazon_dataset(root: Path) -> None:
             }
         )
 
-    # Sort interactions newest first per user
+    # Sort interactions oldest first per user (chronological train/test split)
     interaction_rows.sort(key=lambda x: (x["user_id"], x["timestamp"]), reverse=False)
 
     # Write CSV files

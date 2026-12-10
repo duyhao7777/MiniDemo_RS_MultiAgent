@@ -75,7 +75,13 @@ def evaluate(config: RecommenderConfig, products, queries: list[dict], k: int) -
     }
 
 
-def grid_search(products, dev_queries: list[dict], k: int, normalize: bool) -> RecommenderConfig:
+def grid_search(
+    products,
+    dev_queries: list[dict],
+    k: int,
+    normalize: bool,
+    stop_words: str | None = None,
+) -> RecommenderConfig:
     best_config, best_key = None, None
     names = list(GRID)
     for values in itertools.product(*(GRID[name] for name in names)):
@@ -83,6 +89,7 @@ def grid_search(products, dev_queries: list[dict], k: int, normalize: bool) -> R
             name="grid",
             normalize_vietnamese=normalize,
             field_weights=dict(zip(names, values)),
+            stop_words=stop_words,
         )
         result = evaluate(config, products, dev_queries, k)
         key = (round(result["ndcg"], 6), round(result["mrr"], 6))
@@ -95,16 +102,25 @@ def grid_search(products, dev_queries: list[dict], k: int, normalize: bool) -> R
 def build_variants(products, queries: list[dict], k: int) -> list[RecommenderConfig]:
     dev_queries = [query for query in queries if query["split"] == "dev"]
     vi = replace(BASELINE_CONFIG, name="V1 vi-norm", normalize_vietnamese=True)
+    sublinear_en = replace(
+        vi,
+        name="V4 vi-norm + sublinear-tf + english stop-words",
+        sublinear_tf=True,
+        stop_words="english",
+    )
     tuned_no_norm = grid_search(products, dev_queries, k, normalize=False)
     tuned = grid_search(products, dev_queries, k, normalize=True)
+    tuned_en = grid_search(products, dev_queries, k, normalize=True, stop_words="english")
     return [
         replace(BASELINE_CONFIG, name="V0 baseline"),
         vi,
         replace(vi, name="V2 vi-norm + unigram", ngram_range=(1, 1)),
         replace(vi, name="V3 vi-norm + sublinear-tf", sublinear_tf=True),
-        replace(vi, name="V4 vi-norm + fields (equal)", field_weights=EQUAL_WEIGHTS),
-        replace(tuned_no_norm, name="V5 fields (tuned, no vi-norm)"),
-        replace(tuned, name="V6 vi-norm + fields (tuned)"),
+        sublinear_en,
+        replace(vi, name="V5 vi-norm + fields (equal)", field_weights=EQUAL_WEIGHTS),
+        replace(tuned_no_norm, name="V6 fields (tuned, no vi-norm)"),
+        replace(tuned, name="V7 vi-norm + fields (tuned)"),
+        replace(tuned_en, name="V8 vi-norm + english stop-words + fields (tuned)"),
     ]
 
 
@@ -141,15 +157,16 @@ def render_markdown(report: list[dict], k: int, queries: list[dict]) -> str:
                 f"{r['ndcg']:.3f} | {r['mrr']:.3f} | {r['coverage']:.1%} | {r['diversity']:.3f} |"
             )
         lines.append("")
-    lines += ["## Cấu hình", "", "| Biến thể | Chuẩn hóa VI | n-gram | sublinear TF | Trọng số trường |", "|---|---|---|---|---|"]
+    lines += ["## Cấu hình", "", "| Biến thể | Chuẩn hóa VI | Stop-words | n-gram | sublinear TF | Trọng số trường |", "|---|---|---|---|---|---|"]
     for entry in report:
         c = entry["config"]
         lines.append(
             f"| {entry['name']} | {'có' if c.normalize_vietnamese else 'không'} | "
-            f"{c.ngram_range[0]}-{c.ngram_range[1]} | {'có' if c.sublinear_tf else 'không'} | "
-            f"{format_weights(c)} |"
+            f"{c.stop_words or 'không'} | {c.ngram_range[0]}-{c.ngram_range[1]} | "
+            f"{'có' if c.sublinear_tf else 'không'} | {format_weights(c)} |"
         )
-    baseline, best = report[0], report[-1]
+    baseline = report[0]
+    best = max(report, key=lambda entry: (entry["dev"]["ndcg"], entry["dev"]["mrr"]))
     lines += ["", f"## Khác biệt theo query (test): {baseline['name']} → {best['name']}", "", f"| Query | NDCG@{k} trước | NDCG@{k} sau |", "|---|---|---|"]
     for before, after in zip(baseline["test"]["per_query"], best["test"]["per_query"]):
         if abs(before["ndcg"] - after["ndcg"]) > 1e-9:

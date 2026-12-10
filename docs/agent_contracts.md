@@ -8,6 +8,8 @@
 | Kiểu | Trường | Ghi chú |
 |---|---|---|
 | `Product` | `product_id, title, category, brand, description, tags, price_vnd, sub_category, rating, review_count` | Ba trường cuối bổ sung từ catalog Amazon; `sub_category` được thêm vào `searchable_text` khi có giá trị |
+| `User` | `user_id, source_user_id, interaction_count, avg_rating, preferred_category` | Đọc từ `data/users.csv` qua `load_users()` |
+| `UserInteraction` | `user_id, product_id, rating, verified_purchase, timestamp, review_title` | Đọc từ `data/user_interactions.csv` qua `load_interactions()` |
 | `UserProfile` | `query_text, seed_product_id, preferred_category` | Do `ProfileAgent` tạo ra |
 | `Candidate` | `product, similarity (cosine 0..1)` | Do `CatalogAgent` tạo, đã loại seed |
 | `RankedProduct` | `candidate, score` | Do `RankingAgent` tạo theo `RecommenderConfig`; mặc định là `min(1, similarity*0.88 + bonus)` với bonus `0.12` khi khớp `preferred_category` |
@@ -23,8 +25,8 @@
 - Lỗi: `ValueError("Choose a seed product or enter a preference query")` nếu cả hai rỗng.
 
 ### CatalogAgent.retrieve(profile, category_filter=None) -> list[Candidate]
-- Vào: `UserProfile`. `category_filter` hiện không dùng bởi Coordinator.
-- Ra: mọi product khác seed, kèm cosine similarity, **chưa sắp xếp**.
+- Vào: `UserProfile` và `category_filter: str|None` (được truyền xuống khi `CoordinatorAgent(..., only_preferred_category=True)`).
+- Ra: mọi product khác seed (và khớp `category_filter` nếu có), kèm cosine similarity, **chưa sắp xếp**.
 - Lỗi: khởi tạo catalog rỗng/trùng `product_id` -> `ValueError`.
 
 ### RankingAgent.rank(candidates, profile) -> list[RankedProduct]
@@ -46,7 +48,7 @@
 
 ### CoordinatorAgent
 - `__init__(products, config=DEFAULT_CONFIG)`: nhận cấu hình mô hình của thành viên 3.
-- `recommend(seed_product_id, preferences, preferred_category, limit=5)`: giữ nguyên signature/ValueError cũ (`limit<1`, `Unknown seed product_id`, query rỗng). Chuẩn hóa `"" -> None`, strip khoảng trắng. `preferred_category` lạ **không raise**, ghi vào `trace.extra["unknown_preferred_category"]` và cho bonus = 0.
+- `recommend(seed_product_id, preferences, preferred_category, limit=5, only_preferred_category=False)`: giữ nguyên signature/ValueError cũ (`limit<1`, `Unknown seed product_id`, query rỗng). `_normalize_inputs` chạy trước khi kiểm tra `seed_product_id` (`""` / `"   "` -> `None`, strip khoảng trắng). Khi `only_preferred_category=True` và có `preferred_category`, lọc cứng ngay tại `CatalogAgent.retrieve()`. `preferred_category` lạ **không raise**, ghi vào `trace.extra["unknown_preferred_category"]` và cho bonus = 0.
 - `recommend_with_trace(...)`: như `recommend()` + `RecommendTrace`. Dùng để vẽ sơ đồ, đo latency ablation.
 - `categories` property: list danh mục để UI validate.
 
@@ -68,7 +70,7 @@ Lỗi `ValueError` fail-fast về UI. `candidates=[]` -> `([], zeros, extra={"em
 
 Xem `experiments/run_coordination_ablation.py`:
 
-- **Pipeline:** `CoordinatorAgent.recommend()` đủ 5 agent.
+- **Pipeline:** `CoordinatorAgent(..., config=BASELINE_CONFIG).recommend()` đủ 5 agent (dùng chung cấu hình baseline với hàm đơn khối để tách biệt tác động điều phối).
 - **Monolith:** `monolithic_recommend()` 1 hàm: cùng `TfidfVectorizer(1-2gram, strip_accents, lowercase)` + cosine + cùng công thức bonus, nhưng không tách Profile/Ranking/Explanation/Evaluation, không trace.
 - **Monolith-no-bonus:** như trên nhưng bỏ `+0.12` để đo tác động của RankingAgent.
 - Chạy trên cùng catalog + cùng query mẫu, so thứ tự top-K, NDCG proxy (dùng similarity làm gain), latency.

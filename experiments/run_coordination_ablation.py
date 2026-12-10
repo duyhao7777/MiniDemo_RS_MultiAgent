@@ -15,16 +15,16 @@ from pathlib import Path
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from agents import CoordinatorAgent, load_catalog
+from agents import BASELINE_CONFIG, CoordinatorAgent, load_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = ROOT / "data" / "catalog.csv"
 
 SAMPLE_QUERIES = [
     {"id": "seed-only", "seed_product_id": "P001", "preferences": "", "preferred_category": None},
-    {"id": "free-text", "seed_product_id": None, "preferences": "hoc tap laptop van phong", "preferred_category": None},
-    {"id": "seed+category-boost", "seed_product_id": "P001", "preferences": "", "preferred_category": "The thao"},
-    {"id": "mixed", "seed_product_id": "P012", "preferences": "mang com di lam", "preferred_category": None},
+    {"id": "free-text", "seed_product_id": None, "preferences": "moisturizing hair shampoo", "preferred_category": None},
+    {"id": "seed+category-boost", "seed_product_id": "P001", "preferences": "", "preferred_category": "Skin Care"},
+    {"id": "mixed", "seed_product_id": "P024", "preferences": "hydrating conditioner", "preferred_category": None},
 ]
 
 
@@ -105,7 +105,8 @@ def main() -> None:
     args = parser.parse_args()
 
     products = load_catalog(CATALOG_PATH)
-    coordinator = CoordinatorAgent(products)
+    # Dùng cùng cấu hình baseline với monolithic_recommend để tách biệt tác động điều phối.
+    coordinator = CoordinatorAgent(products, config=BASELINE_CONFIG)
     rows = [run_case(coordinator, products, q, args.k) for q in SAMPLE_QUERIES]
 
     print(f"# Ablation điều phối (K={args.k})")
