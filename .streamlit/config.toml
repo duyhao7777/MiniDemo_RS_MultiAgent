@@ -1,13 +1,18 @@
 [theme]
 base = "light"
-primaryColor = "#147D72"
-backgroundColor = "#F5F8F7"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#18302D"
-borderColor = "#DCE7E4"
+primaryColor = "#78384F"
+backgroundColor = "#F7F3EF"
+secondaryBackgroundColor = "#FFFCF9"
+textColor = "#30272A"
+borderColor = "#E8DDD8"
+linkColor = "#78384F"
 font = "sans-serif"
-baseRadius = "large"
-buttonRadius = "medium"
+headingFont = "serif"
+headingFontSizes = ["42px", "32px", "24px", "19px", "16px", "14px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+baseFontSize = 16
+baseRadius = "medium"
+buttonRadius = "large"
 showWidgetBorder = true
-paddingTop = "2rem"
-paddingBottom = "3rem"
+paddingTop = "1.5rem"
+paddingBottom = "2.5rem"

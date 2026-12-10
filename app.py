@@ -31,6 +31,8 @@ MODEL_OPTIONS = {
     "Baseline (Bản gốc)": True,
 }
 DEFAULT_MODEL = "Mới (Sublinear TF + English stop-words)"
+def category_label(category: str) -> str:
+    return category
 
 
 # --------------------------------------------------------------------------- #
@@ -114,7 +116,7 @@ def build_catalog_rows(products: tuple[Product, ...]) -> list[dict[str, str]]:
         {
             "Mã": product.product_id,
             "Sản phẩm": product.title,
-            "Danh mục": product.category,
+            "Danh mục": category_label(product.category),
             "Thương hiệu": product.brand,
             "Giá": format_price(product.price_vnd),
             "Đánh giá": f"★ {product.rating:.1f} ({product.review_count:,})",
@@ -170,46 +172,51 @@ def reset_filters() -> None:
 # Trang đăng nhập
 # --------------------------------------------------------------------------- #
 def render_login_page(users_by_id: dict[str, User]) -> None:
+    with st.sidebar:
+        st.markdown("### :material/auto_awesome: Beauty Finder")
+        st.caption("Gợi ý sản phẩm chăm sóc cá nhân")
+        st.badge("Chế độ demo", icon=":material/science:", color="orange")
+
     st.space("large")
-    left, right = st.columns([1.15, 0.85], gap="large", vertical_alignment="center")
+    left, right = st.columns([1.1, 0.9], gap="large", vertical_alignment="center")
 
     with left:
-        st.badge("MiniDemo · Gợi ý sản phẩm", icon=":material/auto_awesome:", color="blue")
-        st.title("Tìm món hợp với bạn.")
+        st.badge("BEAUTY FINDER · BẢN DEMO", icon=":material/auto_awesome:", color="orange")
+        st.title("Chăm sóc theo gu của bạn")
         st.write(
-            "Gợi ý sản phẩm làm đẹp dựa trên nội dung mô tả, "
-            "dùng dữ liệu Amazon Reviews 2023 (All Beauty)."
+            "Khám phá sản phẩm làm đẹp bằng cách tìm theo tên sản phẩm hoặc mô tả "
+            "điều bạn đang cần."
         )
-        st.markdown(
-            "- :material/person: Chọn một hồ sơ người dùng có sẵn\n"
-            "- :material/search: Tìm theo sản phẩm đã mua hoặc từ khóa\n"
-            "- :material/lightbulb: Xem lý do gợi ý và chỉ số đánh giá"
-        )
+        st.space("medium")
+        with st.container(border=True):
+            st.markdown("#### Bắt đầu trong ba bước")
+            st.caption(":material/person:  Chọn một hồ sơ demo có sẵn")
+            st.caption(":material/search:  Tìm bằng sản phẩm hoặc từ khóa")
+            st.caption(":material/lightbulb:  Xem lý do và độ phù hợp của gợi ý")
+        st.caption("Catalog mẫu · Amazon Reviews 2023 · 200 sản phẩm")
 
     with right:
         with st.container(border=True):
-            st.subheader("Đăng nhập", anchor=False)
+            st.subheader("Vào bản demo", anchor=False)
+            st.caption("Chọn hồ sơ để xem trải nghiệm cá nhân hóa.")
             with st.form("demo_login_form", border=False):
-                st.selectbox(
-                    f"Hồ sơ người dùng ({len(users_by_id)} tài khoản)",
+                selected_profile = st.selectbox(
+                    f"Hồ sơ demo · {len(users_by_id)} hồ sơ",
                     options=list(users_by_id.keys()),
                     format_func=lambda user_id: (
-                        f"{user_id} · {users_by_id[user_id].preferred_category} · "
-                        f"{users_by_id[user_id].interaction_count} tương tác · "
-                        f"★{users_by_id[user_id].avg_rating:.1f}"
+                        f"{user_id} · {category_label(users_by_id[user_id].preferred_category)}"
                     ),
                     key="login_profile",
                 )
                 submitted = st.form_submit_button(
-                    "Tiếp tục",
+                    "Khám phá sản phẩm",
                     type="primary",
                     icon=":material/arrow_forward:",
                     width="stretch",
                 )
             if submitted:
-                selected_id = st.session_state["login_profile"]
-                selected_user = users_by_id[selected_id]
-                st.session_state["active_user"] = selected_id
+                selected_user = users_by_id[selected_profile]
+                st.session_state["active_user"] = selected_profile
                 st.session_state["category_choice"] = selected_user.preferred_category
                 st.session_state["only_selected_category"] = False
                 st.session_state["seed_choice"] = ""
@@ -243,7 +250,7 @@ def render_product_card(
 
         st.markdown(f"#### {short(product.title, 90)}")
         st.caption(
-            f"{product.category} · {product.brand} · {format_price(product.price_vnd)} · "
+            f"{category_label(product.category)} · {product.brand} · {format_price(product.price_vnd)} · "
             f"★ {product.rating:.1f} ({product.review_count:,})"
         )
         if product.description:
@@ -280,14 +287,10 @@ def render_product_card(
 # Trang chính
 # --------------------------------------------------------------------------- #
 st.set_page_config(
-    page_title="Gợi ý sản phẩm | MiniDemo",
+    page_title="Beauty Finder | MiniDemo",
     page_icon=":material/shopping_bag:",
     layout="wide",
     initial_sidebar_state="expanded",
-)
-st.markdown(
-    "<style>.block-container{padding-top:2.2rem;max-width:1200px;}</style>",
-    unsafe_allow_html=True,
 )
 
 users = get_users()
@@ -308,11 +311,11 @@ user_interactions = [
 
 # ----- Sidebar -------------------------------------------------------------- #
 with st.sidebar:
-    st.markdown("### :material/shopping_bag: MiniDemo")
+    st.markdown("### :material/auto_awesome: Beauty Finder")
     with st.container(border=True):
         st.markdown(f"**{current_user.user_id}**")
         st.caption(
-            f"Hay xem: {current_user.preferred_category} · "
+            f"Danh mục quan tâm: {category_label(current_user.preferred_category)} · "
             f"★{current_user.avg_rating:.1f} · "
             f"{current_user.interaction_count} tương tác"
         )
@@ -328,6 +331,7 @@ with st.sidebar:
     category_choice = st.selectbox(
         "Danh mục",
         options=category_options,
+        format_func=category_label,
         key="category_choice",
     )
     if category_choice == NO_CATEGORY and st.session_state["only_selected_category"]:
@@ -362,14 +366,17 @@ with st.sidebar:
 coordinator = get_coordinator(MODEL_OPTIONS[model_mode])
 
 # ----- Tiêu đề & ô tìm kiếm ------------------------------------------------- #
-st.title("Gợi ý cho bạn", icon=":material/auto_awesome:")
-st.caption("Chọn một sản phẩm, nhập từ khóa tiếng Anh, hoặc dùng cả hai.")
+st.badge("GỢI Ý CÁ NHÂN", icon=":material/auto_awesome:", color="orange")
+st.title("Tìm món chăm sóc hợp với bạn")
+st.caption(
+    f"Xin chào {current_user.user_id}. Tìm theo sản phẩm bạn quan tâm hoặc mô tả nhu cầu bằng từ khóa."
+)
 
 with st.container(border=True):
+    st.subheader("Bắt đầu tìm kiếm", anchor=False)
+    st.caption("Bạn có thể chọn sản phẩm, nhập từ khóa hoặc kết hợp cả hai.")
     with st.form("product_search_form", border=False):
-        seed_col, query_col, submit_col = st.columns(
-            [1.3, 1.3, 0.6], gap="medium", vertical_alignment="bottom"
-        )
+        seed_col, query_col = st.columns([1, 1], gap="medium")
         with seed_col:
             seed_choice = st.selectbox(
                 "Sản phẩm bạn quan tâm",
@@ -377,31 +384,32 @@ with st.container(border=True):
                 format_func=lambda product_id: (
                     "— Không chọn —"
                     if not product_id
-                    else f"{short(products_by_id[product_id].title, 60)} · {product_id}"
+                    else f"{short(products_by_id[product_id].title, 54)} · {product_id}"
                 ),
                 key="seed_choice",
             )
         with query_col:
             preferences = st.text_input(
                 "Từ khóa",
-                placeholder="Ví dụ: moisturizing hair shampoo",
+                placeholder="Ví dụ: moisturizing cream, dry hair shampoo",
+                help="Catalog hiện chủ yếu bằng tiếng Anh; từ khóa tiếng Anh thường khớp tốt hơn.",
                 key="preferences",
             )
-        with submit_col:
-            st.form_submit_button(
-                "Tìm",
-                type="primary",
-                icon=":material/search:",
-                width="stretch",
-                on_click=mark_submitted,
-            )
+        st.form_submit_button(
+            "Tìm sản phẩm phù hợp",
+            type="primary",
+            icon=":material/search:",
+            width="stretch",
+            on_click=mark_submitted,
+        )
 
 # ----- Lịch sử người dùng --------------------------------------------------- #
 if user_interactions:
     with st.expander(
-        f"Lịch sử của {current_user.user_id} ({len(user_interactions)} sản phẩm)",
+        f"Sản phẩm {current_user.user_id} từng đánh giá ({len(user_interactions)})",
         icon=":material/history:",
     ):
+        st.caption("Chọn một sản phẩm trong lịch sử để dùng làm điểm bắt đầu tìm kiếm.")
         with st.container(height=300, border=False):
             for idx, interaction in enumerate(user_interactions):
                 bought_product = products_by_id.get(interaction.product_id)
@@ -416,7 +424,7 @@ if user_interactions:
                         else ""
                     )
                     st.caption(
-                        f"{bought_product.category} · ★ {interaction.rating:.1f} · "
+                        f"{category_label(bought_product.category)} · ★ {interaction.rating:.1f} · "
                         f"{interaction.timestamp}{review_note}"
                     )
                 with action_col:
@@ -488,7 +496,7 @@ with tab_results:
             context_parts.append(f"Từ khóa **{preferences.strip()}**")
         if preferred_category is not None:
             verb = "Chỉ lấy" if is_filtered else "Ưu tiên"
-            context_parts.append(f"{verb} **{preferred_category}**")
+            context_parts.append(f"{verb} **{category_label(preferred_category)}**")
         st.caption(" · ".join(context_parts))
 
         if not recommendations:
@@ -551,7 +559,7 @@ with tab_metrics:
         )
         scope = f"Top-{len(recommendations)}"
         if is_filtered:
-            scope += f" trong danh mục {preferred_category}"
+            scope += f" trong danh mục {category_label(preferred_category)}"
         st.caption(f"Tính trên {scope}.")
 
     config = coordinator.config
