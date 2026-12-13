@@ -68,6 +68,8 @@ def run_recommendation(
     only_selected_category: bool,
 ) -> tuple[list[Recommendation], EvaluationMetrics, bool]:
     """Gọi CoordinatorAgent qua một điểm trung gian để dễ cập nhật khi API thay đổi."""
+    # TODO(Hieu/Hao): UI still calls legacy recommend() without user_id; switch
+    # this wrapper to recommend_for_user() once the parser contract is approved.
     is_filtered = only_selected_category and preferred_category is not None
     recommendations, metrics = coordinator.recommend(
         seed_product_id=seed_product_id,
