@@ -45,30 +45,46 @@ Coordinator -> Profile -> Catalog retrieval -> Ranking
 
 Chi tiết thành phần, luồng dữ liệu, hạn chế và sơ đồ: [docs/architecture.md](docs/architecture.md).
 
+## Quyết định triển khai đã chốt
+
+Các quy ước dưới đây là phạm vi chung để cả nhóm triển khai và tích hợp:
+
+1. **Toàn bộ giao diện dùng tiếng Anh; dữ liệu sản phẩm cũng giữ nguyên tiếng Anh** như catalog nguồn. Bản demo đầu tiên nhận câu hỏi tự nhiên bằng tiếng Anh. Hoàng chuyển câu hỏi thành truy vấn có cấu trúc tương ứng với các trường trong catalog. Không thêm bước chuẩn hóa dấu tiếng Việt kiểu `đ → d` hoặc bỏ dấu trong TF-IDF; hỗ trợ truy vấn tiếng Việt nằm ngoài phạm vi bản demo này.
+2. **Phương pháp chỉ là content-based filtering**: nội dung sản phẩm và lịch sử của đúng user đang chọn được dùng để tạo hồ sơ sở thích. Không so sánh user với user khác và không dùng lịch sử user khác để xếp hạng.
+3. **Lịch sử được dùng nội bộ, không hiển thị thành danh sách trên giao diện.** Với dữ liệu rating hiện có, tương tác có rating `>= 4.0` được xem là tín hiệu tích cực ban đầu; nếu user chưa có tương tác tích cực thì dùng truy vấn hiện tại/sản phẩm nguồn làm fallback. Huy đánh giá ngưỡng và fallback bằng dữ liệu hiện có.
+4. **Database demo dùng SQLite cục bộ**, có thể tạo lại từ script import. Ba bảng nghiệp vụ tối thiểu: `products`, `users`, `user_interactions`; khóa ngoại nối interaction với user và product. Giữ các ID ẩn danh hiện có, không lưu mật khẩu hoặc tuyên bố đây là xác thực tài khoản thật. Đăng nhập trong demo là chọn hồ sơ user. Chat chỉ giữ trong phiên Streamlit; chưa lưu nội dung hội thoại.
+5. **Luồng thống nhất:** UI gửi `{user_id, message, top_k}` → parser của Hoàng trả truy vấn có cấu trúc → Coordinator của Cường lấy lịch sử riêng của `user_id`, tạo profile và gọi retrieval/ranking content-based → Explanation Agent trả lý do → UI hiển thị thẻ sản phẩm. Query schema tối thiểu gồm `keywords`, `category`, `product_type`, `constraints` (ví dụ khoảng giá), `seed_product_id`; trường không xác định để `null`/rỗng, không tự bịa.
+6. **Ảnh sản phẩm:** Dũng bổ sung `image_url` có thể rỗng cùng thông tin nguồn/ghi chú quyền sử dụng; Hiệu hiển thị ảnh dự phòng khi thiếu URL. Nội dung catalog như title, brand, category và tags giữ nguyên tiếng Anh.
+7. **Danh mục mặc định là ưu tiên xếp hạng, không phải lọc cứng.** Nếu UI có chế độ “Chỉ trong danh mục”, phải là lựa chọn riêng và thể hiện rõ số kết quả sau lọc.
+
 ## Phân vai nhóm 6 thành viên
 
-Prototype ban đầu đã có thể chạy. Phân công dưới đây tập trung vào việc kiểm chứng, cải thiện và chuẩn bị đồ án; mỗi thành viên nên tạo nhánh riêng, trao đổi hợp đồng giao tiếp trước khi tích hợp và gửi pull request thay vì sửa trực tiếp `main`.
+Nhóm nâng cấp demo theo các quyết định trên. Mỗi thành viên làm trên nhánh riêng, thống nhất schema/API trước khi tích hợp và gửi pull request; không sửa trực tiếp `main`.
 
-| Thành viên | Đọc trước | Việc tiếp theo | Đầu ra dự kiến | Phụ thuộc |
-|---|---|---|---|---|
-| **1. Trưởng nhóm / nghiên cứu** | README này; [docs/architecture.md](docs/architecture.md) | Chốt câu hỏi nghiên cứu, phạm vi, tiêu chí thành công và lịch tích hợp. Thống nhất schema catalog và giao diện giữa các agent trước khi chia phần triển khai. | Kế hoạch nghiên cứu, tiêu chí nghiệm thu, lịch làm việc và hợp đồng dữ liệu/API. | Không; bắt đầu ngay. |
-| **2. Dữ liệu & danh mục-Dũng** | [data/catalog.csv](data/catalog.csv); [data/README.md](data/README.md) | Dùng catalog tổng hợp hiện tại làm baseline. Tìm và xác minh giấy phép một bộ dữ liệu thương mại điện tử thực nếu cần; làm sạch/chuyển đổi sau khi thành viên 1 chốt schema. Không đưa dữ liệu chưa rõ nguồn hoặc giấy phép vào repo. | Nguồn và giấy phép được ghi rõ, data dictionary, script xử lý và phiên bản dữ liệu tuân thủ giấy phép. | Cần schema/phạm vi của thành viên 1. |
-| **3. Mô hình gợi ý-Hoàng** | [agents/profile_agent.py](agents/profile_agent.py); [agents/catalog_agent.py](agents/catalog_agent.py); [agents/ranking_agent.py](agents/ranking_agent.py) | Đo kết quả baseline hiện tại. Thử chuẩn hóa tiếng Việt và điều chỉnh cách kết hợp title/tag/category; so sánh từng biến thể trên cùng tập query/dữ liệu, không chỉ chỉnh điểm thủ công. | Thay đổi mô hình có kiểm thử, cấu hình thí nghiệm và bảng so sánh với baseline. | Cần schema của thành viên 1 và dữ liệu ổn định từ thành viên 2. |
-| **4. Điều phối agent & giải thích-Cường** | [agents/coordinator.py](agents/coordinator.py); [agents/explanation_agent.py](agents/explanation_agent.py); [agents/evaluation_agent.py](agents/evaluation_agent.py) | Định nghĩa đầu vào/đầu ra của từng agent; kiểm tra lỗi và luồng phối hợp. So sánh pipeline agent theo vai trò hiện tại với một baseline đơn khối. Hiện các agent là module chuyên trách chạy xác định, không phải LLM tự trị. | Hợp đồng agent, sơ đồ luồng cập nhật, kiểm thử tích hợp và kết quả so sánh/ablation. | Cần thiết kế của thành viên 1 và phối hợp với thành viên 3. |
-| **5. Giao diện & kiểm chứng trải nghiệm-Hiệu** | [app.py](app.py) | Chạy demo, ghi nhận các điểm khó hiểu; cải thiện luồng chọn sản phẩm, lọc và trình bày giải thích. Nếu thử với người dùng, chỉ thu phản hồi tự nguyện, tránh ghi thông tin cá nhân. | UI đã tích hợp với API thống nhất, kịch bản demo và tổng hợp phản hồi không định danh (nếu có). | Cần hợp đồng của thành viên 1 và đầu ra ổn định từ thành viên 3–4. |
-| **6. Đánh giá, QA & báo cáo-Huy** | [tests/test_recommendations.py](tests/test_recommendations.py); mục [Dữ liệu và đánh giá](#dữ-liệu-và-đánh-giá) | Xây dựng tập query–relevance có nhãn; đánh giá Precision/Recall/NDCG@K cùng coverage/diversity; chạy kiểm thử hồi quy và tổng hợp kết quả. Ghi rõ phương pháp, giới hạn và cách tái lập. | Tập đánh giá có nguồn, script/bảng metric tái lập, báo cáo kết quả và CI xanh. | Cần dữ liệu của thành viên 2, mô hình/pipeline của thành viên 3–4; kiểm thử UI phối hợp thành viên 5. |
+| Thành viên | Phần việc | Đầu ra dự kiến | Phụ thuộc |
+|---|---|---|---|
+| **Hảo — trưởng nhóm** | Quản lý phạm vi/tiến độ; giữ tài liệu quyết định này làm hợp đồng chung; duyệt schema/API giữa UI–parser–agent, tiêu chí nghiệm thu và tích hợp PR. | Schema/API được cả nhóm dùng thống nhất, checklist nghiệm thu, bản tích hợp demo. | Điều phối liên tục; chốt thay đổi chung trước khi các nhánh phụ thuộc triển khai. |
+| **Dũng — database & dữ liệu** | Tạo SQLite và script import lặp lại được cho `products`, `users`, `user_interactions`; giữ ID ẩn danh, liên kết khóa ngoại; bổ sung `image_url`/nguồn ảnh nếu có. | Schema/migration, database có thể tái tạo, kiểm tra dữ liệu và ghi chú nguồn. | Dùng quyết định tại mục trên; báo Hảo nếu schema nguồn buộc phải đổi. |
+| **Hoàng — parser & truy vấn** | Xây parser nhận câu hỏi tiếng Anh và trả schema truy vấn đã thống nhất; ánh xạ ý định sang các trường trong catalog; báo trạng thái khi không hiểu. | Parser, bộ query mẫu tiếng Anh, xử lý trường thiếu/không chắc và kiểm thử. | Phối hợp Hảo về schema truy vấn, Cường về cách Coordinator tiêu thụ parser output. |
+| **Cường — Coordinator & giải thích** | Nhận `user_id` + truy vấn cấu trúc; chỉ nạp interactions của user đó; tạo profile từ tín hiệu tích cực và fallback theo quyết định chung; chạy retrieval/ranking content-based và trả lý do dễ hiểu. | API Coordinator cập nhật, dùng lịch sử cá nhân đúng user, giải thích, kiểm thử không rò lịch sử chéo. | Phối hợp Dũng về truy vấn DB, Hoàng về parser output, Hảo về hợp đồng API. |
+| **Hiệu — giao diện** | Làm toàn bộ giao diện bằng tiếng Anh theo kiểu sàn thương mại; thêm chọn hồ sơ demo, chat hỏi sản phẩm, ảnh/thẻ sản phẩm; không hiện danh sách lịch sử; gửi `user_id` và message theo API chung. | UI responsive với mọi nhãn/nút/thông báo bằng tiếng Anh, trạng thái tải/lỗi/không có ảnh/không có kết quả và kịch bản demo. | Có thể dựng bằng dữ liệu giả; nối parser/Coordinator sau khi hợp đồng được duyệt. |
+| **Huy — QA & đánh giá** | Kiểm tra import/database, parser tiếng Anh, quyền tách lịch sử theo user, fallback khi chưa có rating tích cực, ranking và UI; báo cáo metric với giới hạn rõ. | Bộ test tích hợp, query tiếng Anh có kỳ vọng, báo cáo đánh giá tái lập và lỗi ưu tiên. | Nhận bản ghép lần lượt từ Dũng, Hoàng, Cường, Hiệu; báo lỗi cho chủ phần và Hảo. |
 
 ### Thứ tự làm tiếp theo
 
-1. Cả nhóm cài và chạy demo; chạy `python -m pytest` để xác nhận baseline chung.
-2. Thành viên 1 chốt câu hỏi nghiên cứu, schema và tiêu chí nghiệm thu. Trong lúc đó, thành viên 2 kiểm tra nguồn dữ liệu và giấy phép; giữ catalog mẫu làm baseline.
-3. Sau khi thống nhất schema, thành viên 3 và 4 phát triển mô hình/điều phối song song, cùng thành viên 6 thiết kế tập đánh giá phù hợp.
-4. Thành viên 5 tích hợp giao diện với API đã thống nhất; thành viên 6 chạy đánh giá và kiểm thử toàn hệ thống.
-5. Tích hợp qua pull request theo từng phần; chạy toàn bộ test, cập nhật tài liệu và chốt số liệu cho báo cáo/luận văn.
+1. Cả nhóm đọc và dùng mục **Quyết định triển khai đã chốt** làm hợp đồng; Hảo quản lý thay đổi nếu phát sinh vướng mắc.
+2. Dũng làm schema/import SQLite; Hoàng và Cường cùng khóa parser/API Coordinator; Hảo duyệt hợp đồng để tránh mỗi nhánh dùng một kiểu dữ liệu.
+3. Hiệu dựng UI với dữ liệu giả theo hợp đồng, rồi kết nối database/parser/Coordinator.
+4. Huy kiểm thử từng phần và luồng tích hợp, đặc biệt bảo đảm chỉ dùng lịch sử của user đang chọn.
+5. Hảo tích hợp PR theo thứ tự Dũng → Hoàng/Cường → Hiệu; cả nhóm chạy kịch bản demo và chốt lỗi trước buổi trình bày.
 
-## Mô hình gợi ý: thí nghiệm và kết quả (thành viên 3)
+## Mô hình hiện tại và phần cần cập nhật
 
-Cấu hình mô hình nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` (`vi-norm+sublinear-tf+en-stopwords`) là biến thể tốt nhất được chọn trên split `dev` của bộ Amazon `All_Beauty` và đang dùng trong ứng dụng. Chuẩn hóa văn bản ở [agents/text_processing.py](agents/text_processing.py).
+Phần dưới đây ghi nhận **code/thí nghiệm hiện tại**, không thay thế quyết định triển khai mới ở trên. Bản nâng cấp cần bỏ chuẩn hóa tiếng Việt trong luồng gợi ý; Hoàng chịu trách nhiệm cập nhật cấu hình, thí nghiệm và kết quả sau thay đổi. Không dùng bảng kết quả cũ để khẳng định chất lượng của parser hoặc cá nhân hóa theo lịch sử.
+
+## Mô hình gợi ý: thí nghiệm và kết quả hiện tại (tham khảo)
+
+Cấu hình mô hình hiện nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` (`vi-norm+sublinear-tf+en-stopwords`) là biến thể tốt nhất được chọn trên split `dev` của bộ Amazon `All_Beauty` và đang dùng trong code hiện tại. Chuẩn hóa văn bản ở [agents/text_processing.py](agents/text_processing.py); cấu hình này cần được Hoàng cập nhật theo quyết định mới.
 
 Chạy lại thí nghiệm so sánh cấu hình (khoảng 1.5 phút) và đánh giá trên lịch sử mua thật:
 
@@ -104,7 +120,7 @@ Nhận xét:
 - Ngược lại, tách riêng TF-IDF theo từng trường lại làm giảm điểm khớp query ngữ nghĩa trên bộ `All_Beauty` (vì từ khóa có thể nằm ở `title` của sản phẩm này nhưng nằm ở `description` của sản phẩm khác), tuy nhiên lại tăng `HitRate@10` khi dự đoán các món khác loại cùng danh mục trong `user_interactions.csv`.
 - Hàm `normalize_vietnamese` (đổi `đ` → `d`, bỏ dấu) vẫn được giữ và kiểm thử độc lập trên fixture tiếng Việt trong `tests/test_model.py` để đảm bảo khả năng xử lý tiếng Việt nếu mở rộng catalog đa ngôn ngữ.
 
-`tests/test_model.py` kiểm tra chuẩn hóa tiếng Việt, cấu hình, trọng số ranking, các metric và kiểm thử hồi quy: mô hình mặc định không được kém baseline trên split test.
+`tests/test_model.py` hiện còn kiểm tra chuẩn hóa tiếng Việt, cấu hình, trọng số ranking và metric. Bộ kiểm thử cần được cập nhật cùng thay đổi mô hình để phản ánh đúng phạm vi mới.
 
 ## Dữ liệu và đánh giá
 
