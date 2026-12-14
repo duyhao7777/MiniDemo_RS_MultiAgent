@@ -1,214 +1,183 @@
-# Tài liệu giải thích chi tiết Demo — `MiniDemo_RS_MultiAgent`
+# Tài liệu giải thích chi tiết Demo — `MiniDemo_RS_MultiAgent` (NOVA Smart Commerce)
 
-Tài liệu này giúp tất cả thành viên trong nhóm nắm rõ **hệ thống đang làm được gì**, **từng file/agent chạy như thế nào bên dưới**, **ý nghĩa các con số thực nghiệm**, và **cách trình bày khi demo/bảo vệ đồ án**.
+Tài liệu này giúp tất cả **6 thành viên trong nhóm** nắm rõ **hệ thống hiện tại đang làm được gì**, **từng file/agent và cơ sở dữ liệu SQLite phối hợp với nhau như thế nào**, **luồng mua sắm TMĐT khép kín với hệ thống gợi ý**, và **cách trình bày khi demo/bảo vệ đồ án**.
 
 ---
 
 ## 1. Bức tranh tổng thể của hệ thống
 
-`MiniDemo_RS_MultiAgent` là một **hệ thống gợi ý sản phẩm dựa trên nội dung (Content-based Recommendation System)** được tổ chức theo kiến trúc **nhiều agent chuyên trách chạy cục bộ, đồng bộ và xác định (deterministic)**:
+`MiniDemo_RS_MultiAgent` (**NOVA Smart Commerce**) là một **website thương mại điện tử mô phỏng tích hợp hệ thống gợi ý Content-based đa-agent** chạy hoàn toàn cục bộ trên CPU:
 
-- **Không gọi LLM / API ngoài:** Mọi phép tính đều chạy trên CPU bằng `scikit-learn` (`TfidfVectorizer`), `scipy.sparse` và Python thuần. Cùng một đầu vào luôn cho ra cùng một kết quả và có thể lặp lại 100%.
-- **Dữ liệu thực tế đã làm sạch:** Trích xuất từ bộ **Amazon Reviews 2023 (`All_Beauty`)** qua [`scripts/prepare_amazon_dataset.py`](../scripts/prepare_amazon_dataset.py), gồm:
-  - [`data/catalog.csv`](../data/catalog.csv): **200 sản phẩm** (`P001`–`P200`) thuộc 6 danh mục (`Hair Care`: 51, `Skin Care`: 46, `Makeup`: 31, `Personal Care`: 30, `Nail Care`: 25, `Fragrance`: 17).
-  - [`data/users.csv`](../data/users.csv): **52 hồ sơ người dùng ẩn danh** (`U001`–`U052`), mỗi người có ít nhất 2 giao dịch xác thực (`verified_purchase=True`).
+- **Không gọi LLM / API trả phí bên ngoài:** Mọi bước xử lý ngôn ngữ tự nhiên (rule-based parser tiếng Anh), truy xuất TF-IDF (`scikit-learn`), xếp hạng, sinh giải thích và lưu dữ liệu đều chạy cục bộ bằng Python + SQLite.
+- **Dữ liệu thực tế từ Amazon Reviews 2023 (`All_Beauty`):**
+  - [`data/catalog.csv`](../data/catalog.csv): **200 sản phẩm** (`P001`–`P200`) kèm ảnh (`image_url`), giá quy đổi VND, rating, lượt đánh giá, thuộc 6 danh mục (`Hair Care`: 51, `Skin Care`: 46, `Makeup`: 31, `Personal Care`: 30, `Nail Care`: 25, `Fragrance`: 17).
+  - [`data/users.csv`](../data/users.csv): **52 hồ sơ người dùng ẩn danh** (`U001`–`U052`), mỗi người có tối thiểu 2 giao dịch xác thực.
   - [`data/user_interactions.csv`](../data/user_interactions.csv): **117 lượt mua/đánh giá thực tế** theo thời gian.
+  - [`data/demo.db`](../data/demo.db): Database **SQLite cục bộ** được import từ 3 file CSV trên và mở rộng thêm các bảng nghiệp vụ TMĐT (tài khoản, giỏ hàng, đơn hàng, lịch sử tìm kiếm, bình luận đánh giá).
 
 ---
 
-## 2. Bản đồ thư mục và vai trò từng file
+## 2. Bản đồ thư mục và vai trò từng file (theo phân công nhóm)
 
 ```text
 MiniDemo_RS_MultiAgent/
-├── app.py                              # Giao diện web Streamlit
-├── agents/                             # Lõi xử lý đa-agent
-│   ├── data.py                         # Đọc CSV -> Product, User, UserInteraction
-│   ├── text_processing.py              # tokenize() tiếng Anh; normalize_vietnamese() chỉ cho giải thích cũ
-│   ├── model_config.py                 # Cấu hình mô hình (BASELINE_CONFIG, DEFAULT_CONFIG)
-│   ├── profile_agent.py                # Tạo truy vấn đầu vào (UserProfile)
-│   ├── catalog_agent.py                # Vector hóa TF-IDF & truy xuất ứng viên
-│   ├── ranking_agent.py                # Tính điểm xếp hạng & cộng điểm danh mục
-│   ├── explanation_agent.py            # Sinh lý do gợi ý bằng tiếng Việt
-│   ├── evaluation_agent.py             # Tính 3 metric mô tả trên danh sách top-K
-│   └── coordinator.py                  # Điều phối toàn bộ pipeline + đo trace (ms)
-├── data/                               # Dữ liệu CSV & tài liệu nguồn gốc
+├── app.py                              # [Hiệu] Giao diện TMĐT Streamlit (NOVA Smart Commerce)
+├── assets/                             # Ảnh hero banner & ảnh dự phòng khi thiếu image_url
+├── agents/                             # Lõi xử lý đa-agent & tầng dữ liệu
+│   ├── data.py                         # [Dũng] Đọc CSV -> Product, User, UserInteraction
+│   ├── database.py                     # [Dũng] Quản lý SQLite lõi (products, users, user_interactions)
+│   ├── store.py                        # [Hiệu] Lưu trữ TMĐT trên SQLite (accounts, cart, orders, reviews, search_history)
+│   ├── structured_query.py             # [Hảo/Hoàng] Hợp đồng schema StructuredQuery & PriceConstraints
+│   ├── query_parser.py                 # [Hoàng] Parser câu hỏi tiếng Anh -> StructuredQuery + cảnh báo
+│   ├── user_history.py                 # [Cường] Lọc tương tác tích cực của từng user (rating >= 4.0)
+│   ├── text_processing.py              # Tokenizer tiếng Anh (và normalize_vietnamese giữ cho backward-compat)
+│   ├── model_config.py                 # Cấu hình mô hình TF-IDF (BASELINE_CONFIG, DEFAULT_CONFIG)
+│   ├── profile_agent.py                # Ghép lịch sử user + từ khóa + sản phẩm gốc -> UserProfile
+│   ├── catalog_agent.py                # Vector hóa TF-IDF & truy xuất ứng viên theo cosine + category_filter
+│   ├── ranking_agent.py                # Tính điểm xếp hạng (similarity * 0.88 + category_bonus 0.12)
+│   ├── explanation_agent.py            # Sinh lý do gợi ý (hỗ trợ cả bản tiếng Anh cho storefront)
+│   ├── evaluation_agent.py             # Tính 3 metric mô tả (coverage, diversity, mean relevance)
+│   └── coordinator.py                  # [Cường] Điều phối pipeline per-user (`recommend_for_user`) + trace (ms)
+├── data/
+│   ├── schema.sql                      # [Dũng] Schema SQLite 3 bảng lõi có khóa ngoại
+│   └── demo.db                         # Database SQLite dùng khi chạy app
 ├── docs/                               # Tài liệu kiến trúc, hợp đồng API & hướng dẫn demo
-├── experiments/                        # Thí nghiệm offline & đối chứng kiến trúc
+├── experiments/                        # [Hoàng/Cường/Huy] Thí nghiệm offline & đối chứng
 │   ├── queries.json                    # 24 query gán nhãn (12 dev, 12 test)
 │   ├── metrics.py                      # Precision@K, Recall@K, NDCG@K, MRR
-│   ├── run_experiments.py              # Chạy so sánh 9 biến thể & grid search trên dev
-│   ├── eval_interactions.py            # Đánh giá dựa trên lịch sử mua thật (42 users)
-│   ├── run_coordination_ablation.py    # So sánh pipeline 5 agent vs hàm đơn khối
-│   └── results.md / results.json       # Kết quả thí nghiệm tự động sinh ra
+│   ├── run_experiments.py              # So sánh các biến thể TF-IDF
+│   ├── eval_interactions.py            # Đánh giá trên lịch sử mua thật (42 users)
+│   ├── run_coordination_ablation.py    # So sánh pipeline đa-agent vs hàm đơn khối
+│   └── results.md / results.json       # Kết quả thí nghiệm tự động
 ├── scripts/
-│   └── prepare_amazon_dataset.py       # Script stream & làm sạch dữ liệu từ Hugging Face
-└── tests/                              # 39 test case tự động (pytest + Streamlit AppTest)
+│   └── prepare_amazon_dataset.py       # [Dũng] Script stream & làm sạch dữ liệu Amazon
+└── tests/                              # [Huy] 107 test case tự động (pytest + AppTest)
 ```
 
 ---
 
-## 3. Luồng chạy chi tiết của một lượt gợi ý (từ UI xuống Agent)
+## 3. Luồng hoạt động tổng thể: Mua sắm TMĐT ↔ Hệ thống Gợi ý
 
-Giả sử người dùng đăng nhập vào tài khoản **`U003`**, nhập từ khóa **`"mascara"`** (hoặc chọn 1 sản phẩm gốc), bật ưu tiên danh mục **`"Makeup"`**, chọn `K = 5` và bấm **"Tìm gợi ý"**. Pipeline chạy qua 7 bước tuần tự như sau:
+### 3.1. Luồng người dùng trên Website (`app.py`)
 
 ```text
-Người dùng (app.py)
-   │
-   ▼
-1. CoordinatorAgent.recommend_with_trace(...)
-   │  - Chuẩn hóa input ("" / "   " -> None) và kiểm tra hợp lệ (limit >= 1, seed tồn tại)
-   ▼
-2. ProfileAgent.build_profile(...)
-   │  - Ghép nội dung sản phẩm gốc (nếu có) + từ khóa người dùng -> UserProfile
-   ▼
-3. CatalogAgent.retrieve(profile, category_filter=...)
-   │  - Vector hóa truy vấn bằng TF-IDF đã fit sẵn trên 200 sản phẩm
-   │  - Tính cosine similarity với từng sản phẩm, loại bỏ sản phẩm gốc
-   │  - Nếu bật "Chỉ hiển thị đúng danh mục đã chọn", lọc luôn theo category_filter
-   ▼
-4. RankingAgent.rank(candidates, profile)
-   │  - Tính score = min(1.0, similarity * 0.88 + bonus) với bonus = 0.12 nếu khớp danh mục
-   │  - Sắp xếp giảm dần theo score (hòa thì xếp theo product_id) rồi cắt [:limit]
-   ▼
-5. ExplanationAgent.explain(candidate, seed, profile, query_text)
-   │  - Sinh câu giải thích tiếng Việt dễ hiểu cho từng sản phẩm trong Top-K
-   ▼
-6. EvaluationAgent.evaluate(ranked, catalog_agent)
-   │  - Tính catalog_coverage, intra_list_diversity, mean_relevance cho danh sách Top-K
-   ▼
-7. Trả kết quả (recommendations, metrics, trace) về app.py để vẽ card & bảng chỉ số
+[1. Trang chủ - Chế độ Khách (Không cần đăng nhập)]
+   ├── Thanh tìm kiếm tiếng Anh, Danh mục sản phẩm, Sản phẩm nổi bật (Top rating)
+   ├── Khu vực "Recommended for you" (dùng Content-Based theo tìm kiếm gần nhất hoặc món nổi bật)
+   └── Xem tất cả sản phẩm (All products) -> Lọc danh mục / từ khóa / sắp xếp
+          │
+          ▼
+[2. Xem chi tiết sản phẩm (Product Detail)]
+   ├── Ảnh, giá, số sao, thương hiệu, mô tả đầy đủ, tags, danh sách đánh giá khách hàng
+   ├── "Similar products you may like" (CoordinatorAgent gợi ý từ chính sản phẩm đang xem)
+   └── Chọn số lượng -> "Add to bag" (lưu vào guest_cart) hoặc "Buy now"
+          │
+          ▼
+[3. Giỏ hàng (Cart)]
+   ├── Khách xem số lượng, tăng (+)/giảm (-)/xóa món, xem tổng tiền
+   └── Bấm "Sign in to checkout" (nếu chưa đăng nhập) ──► Trang Login / Register
+          │
+          ▼
+[4. Đăng nhập / Đăng ký (Login / Register)]
+   ├── Sign in (tài khoản đã tạo) / Register (tạo tài khoản mới vào SQLite) / Quick demo profile (U001..U052)
+   ├── Tự động gộp giỏ hàng tạm (guest_cart) vào bảng cart_items của tài khoản trong SQLite
+   └── Đưa thẳng tới trang Thanh toán (Checkout) hoặc Trang chủ
+          │
+          ▼
+[5. Đặt hàng & Thanh toán (Checkout)]
+   ├── Nhập tên người nhận, SĐT, địa chỉ giao hàng, phương thức thanh toán mô phỏng
+   └── Bấm "Place order" -> Ghi vào bảng orders & order_items, xóa cart_items
+          │
+          ▼
+[6. Nhận hàng & Đánh giá (Account & Orders) ──► Vòng lặp khép kín về AI Gợi ý]
+   ├── Bấm "Confirm received" (chuyển trạng thái Confirmed -> Delivered)
+   ├── Gửi đánh giá (1-5 sao + tiêu đề + bình luận)
+   └── Ghi vào `user_interactions` + cập nhật rating sản phẩm -> Lần gợi ý sau tự cập nhật sở thích!
 ```
 
-> **Lưu ý về mặt kiến trúc:** Các agent ở đây là các **module Python chuyên trách chạy đồng bộ** giao tiếp qua hàm gọi trực tiếp và `dataclass(frozen=True)`, **không phải agent tự trị dùng LLM**. Cách thiết kế này giúp hệ thống nhẹ, chạy dưới vài mili-giây cho mỗi request, dễ kiểm thử từng thành phần và không tốn chi phí gọi mô hình ngoài.
+### 3.2. Luồng xử lý bên trong lõi Multi-Agent (`QueryParser` → `CoordinatorAgent`)
+
+Khi người dùng tìm kiếm một câu tiếng Anh (ví dụ `"moisturizing shampoo under $20"`):
+
+1. **`QueryParser.parse()` ([agents/query_parser.py](../agents/query_parser.py)):**
+   - Nhận câu hỏi tự nhiên tiếng Anh (+ `seed_product_id` nếu bấm *Find similar*).
+   - Tách thành `StructuredQuery`: `keywords`, `category`, `product_type`, `constraints` (`min_price`, `max_price` quy đổi sang VND), `seed_product_id`, cùng danh sách cảnh báo (`warnings`) nếu câu hỏi có phần không hiểu hoặc dùng tiếng Việt (`unsupported_language`).
+2. **`CoordinatorAgent.recommend_for_user()` ([agents/coordinator.py](../agents/coordinator.py)):**
+   - **Tách lịch sử cá nhân (No Cross-User Leak):** Chỉ đọc `interactions` của đúng `user_id` hiện tại từ `data/demo.db` (nếu là Khách thì `interactions = []`). Giữ các món có `rating >= 4.0` làm tín hiệu tích cực; nếu user chưa có tương tác tích cực thì dùng truy vấn/sản phẩm gốc làm fallback.
+   - **`ProfileAgent`:** Ghép lịch sử tích cực của user + `query.keywords` + thông tin sản phẩm gốc (`seed`).
+   - **`CatalogAgent`:** Vector hóa truy vấn bằng TF-IDF đã fit sẵn, loại bỏ những sản phẩm user đã từng tương tác (`seen_ids`), áp dụng lọc cứng danh mục (nếu bật) và lọc khoảng giá/loại sản phẩm (`_apply_constraints`).
+   - **`RankingAgent`:** Chấm điểm `score = min(1.0, similarity * 0.88 + bonus)` (`bonus = 0.12` nếu khớp danh mục ưu tiên).
+   - **`ExplanationAgent`:** Tạo câu giải thích lý do bằng tiếng Anh (`explain_for_user` / `display_explanation`) cho giao diện storefront.
+   - **`EvaluationAgent`:** Tính `catalog_coverage`, `intra_list_diversity`, `mean_relevance` trên danh sách kết quả trả về.
 
 ---
 
-## 4. Giải thích kỹ thuật bên trong từng thành phần
+## 4. Giải thích chi tiết từng bảng trong Database (`data/demo.db`)
 
-### 4.1. Chuẩn hóa văn bản & TF-IDF (`text_processing.py`, `model_config.py`, `catalog_agent.py`)
+Để khớp với hợp đồng nhóm trong [README.md](../README.md) mà vẫn hỗ trợ đầy đủ luồng TMĐT, database chia làm 2 lớp:
 
-1. **Văn bản tiếng Anh, không chuẩn hóa tiếng Việt:**
-   - Demo chỉ nhận truy vấn tiếng Anh nên `CatalogAgent` đưa thẳng văn bản vào `TfidfVectorizer` (tự lowercase, `strip_accents="unicode"`). `normalize_vietnamese` không còn trong luồng retrieval/ranking.
-2. **Mã hóa TF-IDF & Độ tương đồng Cosine:**
-   - Khi khởi tạo `CatalogAgent`, toàn bộ 200 sản phẩm được vector hóa một lần trong RAM (và cache lại trên Streamlit bằng `@st.cache_resource` để không phải fit lại mỗi lần bấm nút).
-   - Hệ thống hỗ trợ 2 chế độ cấu hình qua `RecommenderConfig`:
-     - **`BASELINE_CONFIG`:** 1 `TfidfVectorizer` trên văn bản ghép (`title + category + sub_category + brand + description + tags`), `ngram_range=(1, 2)`.
-     - **`DEFAULT_CONFIG` (`sublinear-tf+en-stopwords`):** Bật `sublinear_tf=True` (dùng $1 + \ln(\text{tf})$ để giảm ảnh hưởng khi mô tả sản phẩm Amazon lặp đi lặp lại cùng một từ tiếp thị), và `stop_words="english"` (loại bỏ các từ nối tiếng Anh ít mang nghĩa phân biệt như *the, and, for, with*).
-     - **Chế độ theo trường (`field_weights`):** Cho phép tạo `TfidfVectorizer` riêng cho 5 trường (`title`, `category`, `brand`, `description`, `tags`), nhân mỗi block với $\sqrt{w_i}$, ghép ngang rồi chuẩn hóa L2.
+### Lớp 1 — 3 bảng lõi ([data/schema.sql](../data/schema.sql), do Dũng phụ trách)
+1. **`products`:** Lưu 200 sản phẩm (`product_id`, `title`, `category`, `sub_category`, `brand`, `description`, `tags`, `price_vnd`, `rating`, `review_count`, `image_url`).
+2. **`users`:** Lưu hồ sơ người dùng (`user_id`, `source_user_id`, `interaction_count`, `avg_rating`, `preferred_category`).
+3. **`user_interactions`:** Lưu lịch sử mua/đánh giá (`interaction_id`, `user_id`, `product_id`, `rating`, `verified_purchase`, `timestamp`, `review_title`). Đây là nguồn dữ liệu mà `CoordinatorAgent` đọc để cá nhân hóa gợi ý.
 
-### 4.2. Xếp hạng (`ranking_agent.py`)
+### Lớp 2 — 6 bảng mở rộng cho TMĐT ([agents/store.py](../agents/store.py))
+4. **`store_accounts`:** Lưu `username`, `display_name`, `password_hash` (băm `pbkdf2_hmac` + salt) cho các tài khoản đăng ký mới, nối khóa ngoại sang `users(user_id)`.
+5. **`cart_items`:** Lưu giỏ hàng bền vững của user đã đăng nhập (`user_id`, `product_id`, `quantity`).
+6. **`orders` & `order_items`:** Lưu thông tin giao hàng, phương thức thanh toán, tổng tiền, trạng thái (`Confirmed` → `Delivered`) và từng sản phẩm trong đơn.
+7. **`search_history`:** Lưu các lượt tìm kiếm của user đã đăng nhập để hiển thị trong trang Account và gợi ý lại trên Home.
+8. **`review_comments`:** Lưu phần bình luận chi tiết gắn với `interaction_id` khi user đánh giá đơn hàng đã nhận.
 
-Với mỗi sản phẩm ứng viên có độ tương đồng cosine là $s \in [0, 1]$:
-
-$$\text{score} = \min\Big(1.0,\; s \times 0.88 + \text{bonus}\Big)$$
-
-- Nếu người dùng chọn `preferred_category` và sản phẩm thuộc đúng danh mục đó: $\text{bonus} = 0.12$. Ngược lại: $\text{bonus} = 0.0$.
-- Vì trọng số là `0.88 + 0.12 = 1.0`, điểm xếp hạng cuối cùng luôn nằm gọn trong đoạn $[0, 1]$.
-- **Hai chế độ lọc trên UI:**
-  - *Chỉ ưu tiên xếp hạng (mặc định):* Cộng `+0.12` cho danh mục ưa thích, nhưng các món cực kỳ khớp từ khóa ở danh mục khác vẫn có cơ hội xuất hiện.
-  - *Bật "Chỉ hiển thị đúng danh mục đã chọn":* Truyền `only_preferred_category=True` vào `CoordinatorAgent`, lọc ngay tại `CatalogAgent.retrieve()` trước khi rank, giải thích và đánh giá.
-
-### 4.3. Giải thích (`explanation_agent.py`)
-
-`ExplanationAgent.explain()` tạo câu tiếng Việt tự nhiên bằng cách kiểm tra các tín hiệu khớp trực tiếp theo thứ tự:
-1. **Cùng danh mục** với sản phẩm gốc (và ghi chú thêm nếu trùng danh mục người dùng ưu tiên).
-2. **Khớp danh mục ưu tiên** (khi không có sản phẩm gốc hoặc khác danh mục với sản phẩm gốc).
-3. **Cùng thương hiệu** với sản phẩm gốc.
-4. **Chung chủ đề (tags)** (tối đa 3 tag).
-5. **Khớp từ khóa truy vấn** của người dùng trong thông tin sản phẩm (tối đa 6 từ).
-6. **Fallback theo ngưỡng similarity:** Nếu không có yếu tố rời rạc nào ở trên trùng khớp, hệ thống đọc độ tương đồng cosine để trả về mức độ (*"rất gần"*, *"có liên quan"*, *"có một số điểm tương đồng"* hoặc *"Gợi ý khám phá thêm..."*).
-
-### 4.4. Đánh giá trực tuyến trên UI (`evaluation_agent.py`)
-
-Trong mỗi lượt tìm kiếm, `EvaluationAgent` tính 3 chỉ số mô tả cho danh sách Top-$K$ vừa trả về:
-- **Catalog coverage** = $\frac{\text{Số sản phẩm khác nhau được gợi ý}}{200}$ (ví dụ $K=5$ trên 200 sản phẩm là $2.5\%$).
-- **Intra-list diversity** = $1 - \text{mean}(\text{cosine\_sim}(p_i, p_j))$ với mọi cặp sản phẩm $(p_i, p_j)$ trong Top-$K$. Càng gần `1.0` nghĩa là các món gợi ý càng đa dạng, ít bị trùng lặp nội dung. *(Nếu $K=1$, diversity quy ước bằng `0.0`.)*
-- **Mean relevance** = trung bình `similarity` giữa truy vấn và $K$ sản phẩm được chọn. Với văn bản ngắn dùng TF-IDF, giá trị phổ biến thường nằm trong khoảng `0.15 – 0.45`.
-
-> **Điểm cần phân biệt khi trình bày:** 3 chỉ số trên là **proxy metrics** tính ngay trên 1 request (vì lúc người dùng gõ tự do chưa có nhãn đúng/sai), **không thay thế** cho đánh giá offline (`Precision@K`, `Recall@K`, `NDCG@K`, `MRR`) ở mục 6.
+> **Lưu ý:** Tất cả các bảng mở rộng đều dùng `ON DELETE CASCADE`, nên lệnh `import_csv_to_db()` của Dũng và các bài test của Huy vẫn chạy lặp lại an toàn 100%.
 
 ---
 
-## 5. Cách sử dụng giao diện demo (`app.py`)
+## 5. Giải thích các chỉ số đánh giá & kỹ thuật
 
-1. **Màn hình đăng nhập tài khoản dữ liệu:**
-   - Chọn một trong **52 tài khoản thật** (`U001`–`U052`) từ `data/users.csv`. Bạn có thể click vào ô chọn và gõ trực tiếp mã (ví dụ `U003`) để lọc nhanh.
-   - Bấm **Tiếp tục**: hệ thống tự ghi nhận `active_user` và đặt sẵn **Ưu tiên danh mục khi xếp hạng** bằng danh mục người dùng đó hay mua nhất (`preferred_category`).
-2. **Xem lịch sử mua hàng:**
-   - Ở đầu trang chính có mục **Lịch sử sản phẩm đã mua / đánh giá của `U...`**. Mở ra để xem sản phẩm user từng mua, số sao, tiêu đề review và bấm **"Chọn làm gốc"** để gợi ý tiếp từ lịch sử đó.
-3. **Tìm kiếm & Tinh chỉnh bộ lọc:**
-   - Chọn **Sản phẩm bạn quan tâm** (seed), nhập **Từ khóa hoặc sở thích** (tiếng Anh để khớp tối đa với catalog `All_Beauty`), hoặc kết hợp cả hai.
-   - Ở thanh bên trái (sidebar): điều chỉnh ưu tiên danh mục, bật/tắt lọc cứng danh mục, kéo thanh **Số sản phẩm gợi ý** (`1`–`10`), hoặc đổi **Phiên bản mô hình** giữa bản mới và bản baseline để so sánh trực tiếp.
-4. **Đọc kết quả & khám phá nối tiếp:**
-   - Tab **Kết quả gợi ý:** hiển thị 2 cột các card sản phẩm gồm huy hiệu Top `#`, giá (hiển thị *"Chưa niêm yết giá"* nếu dữ liệu Amazon gốc không có giá), điểm rating, mô tả, câu giải thích, các tag khớp (màu xanh) và nút **"Chọn làm sản phẩm gốc"** để duyệt liên hoàn từ món này sang món khác.
-   - Tab **Đánh giá & cấu hình mô hình:** hiển thị 3 metric và bảng tham số đang chạy.
-   - Cuối trang có bảng **Xem danh sách catalog (200 sản phẩm)** để tra cứu nhanh toàn bộ dữ liệu.
+### 5.1. Chỉ số trên giao diện (Online Proxy Metrics)
+Hiển thị trong mục **Technical evaluation** của trang kết quả tìm kiếm:
+- **Catalog coverage:** $\frac{\text{Số sản phẩm trả về}}{200}$ — tỷ lệ danh mục được phủ trong lượt gợi ý đó.
+- **Intra-list diversity:** $1 - \text{mean}(\text{cosine\_sim}(p_i, p_j))$ giữa các cặp sản phẩm trong kết quả. Càng gần `1.0` danh sách càng đa dạng, ít lặp nội dung.
+- **Mean relevance:** Độ tương đồng cosine TF-IDF trung bình giữa truy vấn và các sản phẩm gợi ý (thường nằm trong `0.15 – 0.45` trên văn bản ngắn).
 
----
-
-## 6. Kết quả thực nghiệm & Kiểm thử hiện có
-
-### 6.1. So sánh biến thể mô hình (`experiments/run_experiments.py`)
-Chạy trên 200 sản phẩm `All_Beauty` và 24 query gán nhãn phân cấp `0/1/2` (12 `dev` để chọn cấu hình, 12 `test` để báo cáo, $K=5$):
-
-| Biến thể | Dev NDCG@5 | Test P@5 | Test R@5 | Test NDCG@5 | Test MRR |
-|---|---:|---:|---:|---:|---:|
-| `V0 baseline` (TF-IDF ghép) | 0.752 | 0.400 | 0.562 | 0.697 | 0.875 |
-| `V1 unigram` | 0.720 | 0.417 | 0.583 | 0.713 | 0.892 |
-| `V2 sublinear TF` | 0.823 | 0.433 | 0.604 | 0.719 | 0.896 |
-| **`V4 sublinear TF + English stop-words`** *(mặc định)* | **0.853** | **0.467** | **0.646** | **0.772** | **0.917** |
-| `V6 trọng số trường (tuned)` | 0.775 | 0.367 | 0.514 | 0.639 | 0.833 |
-
-**Ý nghĩa rút ra cho báo cáo:** Trên mô tả sản phẩm thương mại điện tử tiếng Anh thực tế (nhiều từ lặp lại và từ nối tiếp thị), `sublinear_tf=True` kết hợp `stop_words="english"` giúp tăng `Test NDCG@5` từ `0.697` lên **`0.772`** và `MRR` lên **`0.917`**. Trong khi đó, tách TF-IDF theo từng trường làm giảm khớp chéo giữa `title` và `description` trên tập query tìm kiếm.
-
-### 6.2. Đánh giá trên lịch sử mua thật (`experiments/eval_interactions.py`)
-Lấy 42 người dùng có lịch sử mua tích cực (`rating >= 4.0`) ở lượt sau, dùng món đầu tiên làm seed và kiểm tra Top-10:
-
-| Biến thể | HitRate@10 | Recall@10 | NDCG@10 | MRR |
-|---|---:|---:|---:|---:|
-| `V0 baseline` | 0.143 | 0.143 | 0.086 | 0.069 |
-| `DEFAULT_CONFIG` (`sublinear-tf + en-stopwords`) | 0.071 | 0.071 | 0.071 | 0.071 |
-| `fields-weighted` (`title=3, category=1, brand=0, desc=2, tags=1`) | 0.190 | 0.163 | 0.093 | 0.076 |
-
-**Cách giải thích trung thực nếu được hỏi:** Một người mua sản phẩm làm đẹp trên thực tế thường mua các món *khác loại nhưng cùng ngành hàng* (ví dụ mua sữa rửa mặt rồi mua bông tẩy trang hoặc son môi), chứ ít khi mua lại món gần giống hệt về mặt từ ngữ. Vì vậy cấu hình thiên về khớp từ khóa hẹp (`sublinear + en-sw`) đạt điểm rất cao khi tìm sản phẩm cùng công dụng (`queries.json`), còn cấu hình tăng trọng số `category`/`tags` mở rộng gợi ý theo ngành hàng tốt hơn trên lịch sử mua (`eval_interactions`). Đây cũng là động lực để mở rộng sang **Collaborative Filtering / Hybrid** ở bước tiếp theo.
-
-### 6.3. Đối chứng đa-agent vs đơn khối (`experiments/run_coordination_ablation.py`)
-Khi dùng cùng công thức TF-IDF (`BASELINE_CONFIG`), pipeline 5 agent và hàm đơn khối `monolithic_recommend()` cho **thứ tự Top-5 giống nhau 100% (4/4 query)**, đồng thời tách riêng `Coordinator` có thể đo latency từng stage và tách `Explanation`/`Evaluation` độc lập để test.
-
-### 6.4. Kiểm thử tự động (`tests/`)
-Bộ kiểm thử gồm **39 test case** (đều pass), bao phủ:
-- Tải và kiểm tra ràng buộc 3 file CSV (`test_data.py`).
-- Pipeline, chuẩn hóa input rỗng, lọc cứng danh mục, trace (`test_coordinator.py`).
-- Tokenizer tiếng Anh, cấu hình hợp lệ/lỗi, trọng số ranking, hồi quy trên tập `test` (`test_model.py`).
-- Giải thích tiếng Việt & metric đa dạng/độ phủ (`test_explanation.py`, `test_evaluation.py`, `test_recommendations.py`).
-- Luồng giao diện Streamlit end-to-end bằng `AppTest`: đăng nhập `U003` → tự chọn danh mục → tìm kiếm → lọc danh mục (`test_app.py`).
+### 5.2. Kết quả thực nghiệm offline (`experiments/`)
+1. **So sánh biến thể mô hình ([experiments/run_experiments.py](../experiments/run_experiments.py), $K=5$ trên 24 query `dev/test`):**
+   - `V0 baseline`: Dev `NDCG@5 = 0.752`, Test `NDCG@5 = 0.697`, `MRR = 0.875`.
+   - **`DEFAULT_CONFIG` (`sublinear_tf=True` + `stop_words="english"`):** Dev `NDCG@5 = 0.853`, Test **`NDCG@5 = 0.772`**, **`MRR = 0.917`**.
+2. **Đánh giá trên lịch sử mua thật ([experiments/eval_interactions.py](../experiments/eval_interactions.py), 42 users, $K=10$):**
+   - `V0 baseline`: `HitRate@10 = 0.143`, `NDCG@10 = 0.086`.
+   - `fields-weighted`: `HitRate@10 = 0.190`, `NDCG@10 = 0.093`.
+   - *(Giải thích khi bảo vệ: người mua mỹ phẩm thường mua các món **khác loại trong cùng ngành hàng**, nên đánh giá trên lịch sử mua có `HitRate` thấp hơn so với truy vấn tìm kiếm trực tiếp — đây là đặc trưng của Content-based thuần so với Collaborative Filtering.)*
+3. **Ablation điều phối ([experiments/run_coordination_ablation.py](../experiments/run_coordination_ablation.py)):**
+   - Pipeline đa-agent và hàm đơn khối khớp thứ tự **4/4 query (100%)** khi dùng cùng công thức TF-IDF.
 
 ---
 
-## 7. Bộ lệnh chạy nhanh & Kịch bản trình bày demo
+## 6. Bộ lệnh chạy & Kịch bản trình bày cho nhóm
 
-### Lệnh chạy trên Windows PowerShell
+### Các lệnh PowerShell chuẩn
 
 ```powershell
-# 1. Mở giao diện demo Streamlit
+# 1. Chạy website TMĐT demo (NOVA Smart Commerce)
 .\.venv\Scripts\streamlit.exe run app.py
 
-# 2. Chạy toàn bộ 39 kiểm thử tự động
+# 2. Chạy toàn bộ 107 bài kiểm thử tự động (Logic + SQLite + Parser + UI AppTest)
 .\.venv\Scripts\python.exe -m pytest -v
 
-# 3. Chạy đánh giá trên lịch sử mua thật (42 users)
+# 3. Chạy đánh giá lịch sử mua thật
 .\.venv\Scripts\python.exe -m experiments.eval_interactions --k 10
 
-# 4. Chạy đối chứng pipeline đa-agent vs đơn khối
+# 4. Chạy đối chứng kiến trúc đa-agent vs đơn khối
 .\.venv\Scripts\python.exe -m experiments.run_coordination_ablation
 
-# 5. Chạy lại toàn bộ thí nghiệm 9 biến thể (~1.5 phút)
+# 5. Chạy lại toàn bộ thí nghiệm so sánh cấu hình TF-IDF
 .\.venv\Scripts\python.exe -m experiments.run_experiments
 ```
 
-### Kịch bản 5 bước gợi ý khi trình bày trước hội đồng
-1. **Giới thiệu bài toán & kiến trúc:** Hệ thống Content-based điều phối qua 6 agent chạy cục bộ trên 200 sản phẩm, 52 user thật từ Amazon `All_Beauty`.
-2. **Đăng nhập tài khoản thật (`U003`):** Chỉ ra hồ sơ tự động nhận diện danh mục ưa thích `Makeup` và mở phần lịch sử mua hàng (`P190`, `P062`) để chọn 1 sản phẩm làm gốc.
-3. **Thử truy vấn & giải thích:** Nhập `"moisturizing hair shampoo"` (hoặc `"mascara"`), chỉ vào câu giải thích tiếng Việt, tag badge màu xanh và bảng metric ở tab bên cạnh.
-4. **Minh họa 2 chế độ danh mục & đổi mô hình:** Bật/tắt *"Chỉ hiển thị đúng danh mục đã chọn"* và đổi sang `Baseline` để thấy sự khác biệt về thứ hạng/độ liên quan.
-5. **Show kết quả kiểm chứng định lượng:** Mở terminal hoặc `experiments/results.md` cho thấy `39/39 pytest passed`, `NDCG@5` tăng từ `0.697` lên `0.772`, và ablation `4/4` khớp giữa multi-agent và monolith.
+### Kịch bản 6 bước trình diễn trước hội đồng
+1. **Truy cập chế độ Khách:** Mở web vào thẳng Trang chủ — chứng minh người chưa đăng nhập vẫn xem được sản phẩm nổi bật, danh mục, phần **Recommended for you**, lọc ở **All products** và tìm kiếm `"moisturizing shampoo"`.
+2. **Xem chi tiết & Gợi ý tương tự:** Bấm **View details** trên 1 sản phẩm bất kỳ để hiện mô tả đầy đủ, đánh giá khách hàng và mục **Similar products you may like**. Thêm sản phẩm vào giỏ hàng (`Cart · 1`).
+3. **Kiểm tra yêu cầu đăng nhập khi thanh toán:** Vào **Cart**, tăng/giảm số lượng, bấm **Sign in to checkout** → hệ thống chuyển sang **Login / Register**.
+4. **Đăng ký / Đăng nhập & Giữ nguyên giỏ hàng:** Tạo tài khoản mới ở tab **Register** (hoặc chọn hồ sơ có sẵn ở **Quick demo profile**) → giỏ hàng tạm tự động gộp vào SQLite và chuyển thẳng sang **Checkout**.
+5. **Đặt hàng & Đánh giá khép kín:** Nhập thông tin giao hàng → **Place order** → vào **Account & Orders**, bấm **Confirm received** rồi gửi đánh giá 5 sao + bình luận → mở lại **View details** của sản phẩm đó để thấy rating và bình luận mới đã được lưu.
+6. **Đăng xuất & Chốt số liệu:** Bấm **Sign out** để quay về chế độ Khách; mở terminal cho thấy `107/107 pytest passed` và bảng kết quả `experiments/results.md`.
