@@ -190,10 +190,10 @@ def inject_storefront_styles() -> None:
           .st-key-top_strip p { color: #f6f5ff; font-size: .78rem; margin: .15rem 0; }
           .st-key-store_header { background: #fff; padding: .25rem .75rem; border-bottom: 1px solid #e8eaf1; }
           .st-key-store_header h2 { margin: 0; color: #222541; }
-          .nova-logo { display: flex; align-items: center; gap: .65rem; min-height: 3.2rem; color: #20233d; font-weight: 800; font-size: 1.35rem; letter-spacing: -.04em; }
-          .nova-logo-mark { display: grid; place-items: center; width: 2.55rem; height: 2.55rem; border-radius: .8rem; color: #fff; background: linear-gradient(135deg,#7768ff,#5144d5); font-size: 1.55rem; box-shadow: 0 4px 10px rgba(92,78,220,.2); }
-          .nova-logo-word { display: flex; flex-direction: column; line-height: .9; }
-          .nova-logo-word small { margin-top: .35rem; font-size: .43rem; letter-spacing: .18em; color: #83879a; font-weight: 700; }
+          .nova-logo { display: flex; align-items: center; justify-content: flex-start; gap: .65rem; height: 3.5rem; width: 100%; margin: 0; padding: 0; color: #20233d; font-weight: 800; font-size: 1.35rem; letter-spacing: -.04em; line-height: 1; }
+          .nova-logo-mark { display: flex; flex: 0 0 2.55rem; align-items: center; justify-content: center; width: 2.55rem; height: 2.55rem; margin: 0; padding: 0; border-radius: .8rem; color: #fff; background: linear-gradient(135deg,#7768ff,#5144d5); font-size: 1.55rem; line-height: 1; box-shadow: 0 4px 10px rgba(92,78,220,.2); }
+          .nova-logo-word { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1; }
+          .nova-logo-word small { display: block; margin: .3rem 0 0; padding: 0; font-size: .43rem; line-height: 1; letter-spacing: .16em; color: #83879a; font-weight: 700; }
           .st-key-search_shell { background: #fafbfe; border: 1px solid #dfe2ec; border-radius: 14px; padding: .25rem .65rem; }
           .st-key-search_shell [data-testid="stTextInput"] input { border: 0; background: transparent; }
           .st-key-category_nav { background: #fff; border-bottom: 1px solid #e7e9f0; padding: 0 .5rem .25rem; }
@@ -265,10 +265,9 @@ def render_header(
             [1.05, 4.05, 1.15, 0.9, 1.0], vertical_alignment="center"
         )
         with brand_col:
-            st.markdown(
+            st.html(
                 '<div class="nova-logo"><span class="nova-logo-mark">✦</span>'
-                '<span class="nova-logo-word">nova.<small>SMART COMMERCE</small></span></div>',
-                unsafe_allow_html=True,
+                '<span class="nova-logo-word">nova.<small>SMART COMMERCE</small></span></div>'
             )
         if logged_in:
             with search_col:
@@ -334,7 +333,7 @@ def render_header(
         category_counts[product.category] = category_counts.get(product.category, 0) + 1
     top_categories = sorted(category_counts, key=category_counts.get, reverse=True)[:4]
     with st.container(key="category_nav"):
-        nav_columns = st.columns(6, vertical_alignment="center")
+        nav_columns = st.columns(5, vertical_alignment="center")
         with nav_columns[0]:
             st.button(
                 "Home",
@@ -353,8 +352,6 @@ def render_header(
                     args=(category,),
                     width="stretch",
                 )
-        with nav_columns[5]:
-            st.badge("Smart recommendations", icon=":material/auto_awesome:", color="violet")
 
 
 def render_login(users_by_id: dict[str, User]) -> None:
@@ -511,6 +508,29 @@ def render_product_card(
             )
 
 
+def render_product_grid(
+    products: list[Product] | tuple[Product, ...],
+    *,
+    preferred_category: str | None = None,
+    search_terms: set[str] | None = None,
+    recommendations_by_id: dict[str, Recommendation] | None = None,
+    columns_per_row: int = 4,
+) -> None:
+    """Start a fresh Streamlit columns row for every batch to keep card rows aligned."""
+    for row_start in range(0, len(products), columns_per_row):
+        row_products = products[row_start : row_start + columns_per_row]
+        columns = st.columns(columns_per_row, gap="medium")
+        for col_index, product in enumerate(row_products):
+            with columns[col_index]:
+                render_product_card(
+                    product,
+                    row_start + col_index,
+                    recommendation=(recommendations_by_id or {}).get(product.product_id),
+                    preferred_category=preferred_category,
+                    search_terms=search_terms,
+                )
+
+
 def render_home(products: tuple[Product, ...]) -> None:
     with st.container(key="nova_hero"):
         hero_copy, hero_art = st.columns([1.15, 0.85], gap="large", vertical_alignment="center")
@@ -546,10 +566,7 @@ def render_home(products: tuple[Product, ...]) -> None:
             on_click=lambda: st.session_state.update(active_section="Catalog"),
             width="stretch",
         )
-    columns = st.columns(4, gap="medium")
-    for index, product in enumerate(popular):
-        with columns[index % len(columns)]:
-            render_product_card(product, index)
+    render_product_grid(popular)
 
     with st.container(border=True, key="feature_band"):
         feature, action = st.columns([3, 1], vertical_alignment="center")
@@ -699,16 +716,12 @@ def render_recommendations(
         return
 
     search_terms = tokens(query)
-    columns = st.columns(4, gap="medium")
-    for index, recommendation in enumerate(recommendations):
-        with columns[index % len(columns)]:
-            render_product_card(
-                recommendation.product,
-                index,
-                recommendation=recommendation,
-                preferred_category=selected_category,
-                search_terms=search_terms,
-            )
+    render_product_grid(
+        [item.product for item in recommendations],
+        preferred_category=selected_category,
+        search_terms=search_terms,
+        recommendations_by_id={item.product.product_id: item for item in recommendations},
+    )
 
     with st.expander("Technical evaluation", icon=":material/analytics:"):
         metric_columns = st.columns(3)
@@ -744,10 +757,7 @@ def render_favorites(products: tuple[Product, ...]) -> None:
     if not saved:
         st.info("Save a product from its card to see it here.", title="Your favorites are empty")
         return
-    columns = st.columns(4, gap="medium")
-    for index, product in enumerate(saved):
-        with columns[index % len(columns)]:
-            render_product_card(product, index)
+    render_product_grid(saved)
 
 
 def render_cart(products: tuple[Product, ...]) -> None:
