@@ -10,7 +10,6 @@ from sklearn.preprocessing import normalize
 from .data import Product
 from .model_config import DEFAULT_CONFIG, RecommenderConfig
 from .profile_agent import UserProfile
-from .text_processing import normalize_vietnamese
 
 
 @dataclass(frozen=True)
@@ -59,7 +58,7 @@ class CatalogAgent:
         blocks = []
         for (vectorizer, weight), texts in zip(self._fields, texts_per_field):
             blocks.append(
-                vectorizer.fit_transform([self._prepare(text) for text in texts])
+                vectorizer.fit_transform(texts)
                 * math.sqrt(weight)
             )
         self._matrix = normalize(sparse.hstack(blocks).tocsr())
@@ -74,13 +73,9 @@ class CatalogAgent:
             stop_words=self.config.stop_words,
         )
 
-    def _prepare(self, text: str) -> str:
-        return normalize_vietnamese(text) if self.config.normalize_vietnamese else text
-
     def _vectorize_query(self, text: str) -> sparse.csr_matrix:
-        prepared = self._prepare(text)
         blocks = [
-            vectorizer.transform([prepared]) * math.sqrt(weight)
+            vectorizer.transform([text]) * math.sqrt(weight)
             for vectorizer, weight in self._fields
         ]
         return normalize(sparse.hstack(blocks).tocsr())

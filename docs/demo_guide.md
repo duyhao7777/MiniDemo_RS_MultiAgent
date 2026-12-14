@@ -23,7 +23,7 @@ MiniDemo_RS_MultiAgent/
 ├── app.py                              # Giao diện web Streamlit
 ├── agents/                             # Lõi xử lý đa-agent
 │   ├── data.py                         # Đọc CSV -> Product, User, UserInteraction
-│   ├── text_processing.py              # Chuẩn hóa văn bản (bỏ dấu, đ -> d, tách ký tự)
+│   ├── text_processing.py              # tokenize() tiếng Anh; normalize_vietnamese() chỉ cho giải thích cũ
 │   ├── model_config.py                 # Cấu hình mô hình (BASELINE_CONFIG, DEFAULT_CONFIG)
 │   ├── profile_agent.py                # Tạo truy vấn đầu vào (UserProfile)
 │   ├── catalog_agent.py                # Vector hóa TF-IDF & truy xuất ứng viên
@@ -87,13 +87,13 @@ Người dùng (app.py)
 
 ### 4.1. Chuẩn hóa văn bản & TF-IDF (`text_processing.py`, `model_config.py`, `catalog_agent.py`)
 
-1. **Chuẩn hóa văn bản (`normalize_vietnamese`):**
-   - Chuyển về chữ thường, đổi `đ`/`Đ` → `d` (khắc phục điểm yếu của `strip_accents="unicode"` trong `scikit-learn` vốn không biến đổi chữ `đ`), loại bỏ dấu thanh qua phân rã `NFKD`, và thay dấu câu/gạch nối (`nail-care`) thành khoảng trắng.
+1. **Văn bản tiếng Anh, không chuẩn hóa tiếng Việt:**
+   - Demo chỉ nhận truy vấn tiếng Anh nên `CatalogAgent` đưa thẳng văn bản vào `TfidfVectorizer` (tự lowercase, `strip_accents="unicode"`). `normalize_vietnamese` không còn trong luồng retrieval/ranking.
 2. **Mã hóa TF-IDF & Độ tương đồng Cosine:**
    - Khi khởi tạo `CatalogAgent`, toàn bộ 200 sản phẩm được vector hóa một lần trong RAM (và cache lại trên Streamlit bằng `@st.cache_resource` để không phải fit lại mỗi lần bấm nút).
    - Hệ thống hỗ trợ 2 chế độ cấu hình qua `RecommenderConfig`:
      - **`BASELINE_CONFIG`:** 1 `TfidfVectorizer` trên văn bản ghép (`title + category + sub_category + brand + description + tags`), `ngram_range=(1, 2)`.
-     - **`DEFAULT_CONFIG` (`vi-norm+sublinear-tf+en-stopwords`):** Bật `normalize_vietnamese=True`, `sublinear_tf=True` (dùng $1 + \ln(\text{tf})$ để giảm ảnh hưởng khi mô tả sản phẩm Amazon lặp đi lặp lại cùng một từ tiếp thị), và `stop_words="english"` (loại bỏ các từ nối tiếng Anh ít mang nghĩa phân biệt như *the, and, for, with*).
+     - **`DEFAULT_CONFIG` (`sublinear-tf+en-stopwords`):** Bật `sublinear_tf=True` (dùng $1 + \ln(\text{tf})$ để giảm ảnh hưởng khi mô tả sản phẩm Amazon lặp đi lặp lại cùng một từ tiếp thị), và `stop_words="english"` (loại bỏ các từ nối tiếng Anh ít mang nghĩa phân biệt như *the, and, for, with*).
      - **Chế độ theo trường (`field_weights`):** Cho phép tạo `TfidfVectorizer` riêng cho 5 trường (`title`, `category`, `brand`, `description`, `tags`), nhân mỗi block với $\sqrt{w_i}$, ghép ngang rồi chuẩn hóa L2.
 
 ### 4.2. Xếp hạng (`ranking_agent.py`)
@@ -154,10 +154,10 @@ Chạy trên 200 sản phẩm `All_Beauty` và 24 query gán nhãn phân cấp `
 | Biến thể | Dev NDCG@5 | Test P@5 | Test R@5 | Test NDCG@5 | Test MRR |
 |---|---:|---:|---:|---:|---:|
 | `V0 baseline` (TF-IDF ghép) | 0.752 | 0.400 | 0.562 | 0.697 | 0.875 |
-| `V2 + unigram` | 0.720 | 0.417 | 0.583 | 0.713 | 0.892 |
-| `V3 + sublinear TF` | 0.823 | 0.433 | 0.604 | 0.719 | 0.896 |
-| **`V4 + chuẩn hóa + sublinear TF + English stop-words`** *(mặc định)* | **0.853** | **0.467** | **0.646** | **0.772** | **0.917** |
-| `V7 + chuẩn hóa + trọng số trường (tuned)` | 0.775 | 0.367 | 0.514 | 0.639 | 0.833 |
+| `V1 unigram` | 0.720 | 0.417 | 0.583 | 0.713 | 0.892 |
+| `V2 sublinear TF` | 0.823 | 0.433 | 0.604 | 0.719 | 0.896 |
+| **`V4 sublinear TF + English stop-words`** *(mặc định)* | **0.853** | **0.467** | **0.646** | **0.772** | **0.917** |
+| `V6 trọng số trường (tuned)` | 0.775 | 0.367 | 0.514 | 0.639 | 0.833 |
 
 **Ý nghĩa rút ra cho báo cáo:** Trên mô tả sản phẩm thương mại điện tử tiếng Anh thực tế (nhiều từ lặp lại và từ nối tiếp thị), `sublinear_tf=True` kết hợp `stop_words="english"` giúp tăng `Test NDCG@5` từ `0.697` lên **`0.772`** và `MRR` lên **`0.917`**. Trong khi đó, tách TF-IDF theo từng trường làm giảm khớp chéo giữa `title` và `description` trên tập query tìm kiếm.
 
@@ -179,7 +179,7 @@ Khi dùng cùng công thức TF-IDF (`BASELINE_CONFIG`), pipeline 5 agent và h�
 Bộ kiểm thử gồm **39 test case** (đều pass), bao phủ:
 - Tải và kiểm tra ràng buộc 3 file CSV (`test_data.py`).
 - Pipeline, chuẩn hóa input rỗng, lọc cứng danh mục, trace (`test_coordinator.py`).
-- Chuẩn hóa tiếng Việt, cấu hình hợp lệ/lỗi, trọng số ranking, hồi quy trên tập `test` (`test_model.py`).
+- Tokenizer tiếng Anh, cấu hình hợp lệ/lỗi, trọng số ranking, hồi quy trên tập `test` (`test_model.py`).
 - Giải thích tiếng Việt & metric đa dạng/độ phủ (`test_explanation.py`, `test_evaluation.py`, `test_recommendations.py`).
 - Luồng giao diện Streamlit end-to-end bằng `AppTest`: đăng nhập `U003` → tự chọn danh mục → tìm kiếm → lọc danh mục (`test_app.py`).
 

@@ -359,7 +359,6 @@
     },
     "config": {
       "name": "V0 baseline",
-      "normalize_vietnamese": false,
       "field_weights": null,
       "ngram_range": [
         1,
@@ -372,379 +371,7 @@
     }
   },
   {
-    "name": "V1 vi-norm",
-    "dev": {
-      "precision": 0.5166666666666666,
-      "recall": 0.75,
-      "ndcg": 0.7515675864189708,
-      "mrr": 0.8083333333333333,
-      "coverage": 0.235,
-      "diversity": 0.9045579790244691,
-      "per_query": [
-        {
-          "id": "q01",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.9260446319296772,
-          "mrr": 1.0,
-          "ranked": [
-            "P024",
-            "P038",
-            "P069",
-            "P187",
-            "P081"
-          ]
-        },
-        {
-          "id": "q03",
-          "precision": 0.6,
-          "recall": 0.5,
-          "ndcg": 0.6992148198508502,
-          "mrr": 1.0,
-          "ranked": [
-            "P031",
-            "P122",
-            "P148",
-            "P006",
-            "P178"
-          ]
-        },
-        {
-          "id": "q05",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.4981892574664129,
-          "mrr": 0.5,
-          "ranked": [
-            "P126",
-            "P062",
-            "P156",
-            "P099",
-            "P185"
-          ]
-        },
-        {
-          "id": "q07",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9469024295259745,
-          "mrr": 1.0,
-          "ranked": [
-            "P068",
-            "P140",
-            "P137",
-            "P172",
-            "P066"
-          ]
-        },
-        {
-          "id": "q09",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 1.0,
-          "mrr": 1.0,
-          "ranked": [
-            "P061",
-            "P153",
-            "P107",
-            "P134",
-            "P199"
-          ]
-        },
-        {
-          "id": "q11",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9871451602176229,
-          "mrr": 1.0,
-          "ranked": [
-            "P124",
-            "P011",
-            "P052",
-            "P079",
-            "P039"
-          ]
-        },
-        {
-          "id": "q13",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 1.0,
-          "mrr": 1.0,
-          "ranked": [
-            "P052",
-            "P039",
-            "P037",
-            "P026",
-            "P053"
-          ]
-        },
-        {
-          "id": "q15",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.8318724637288825,
-          "mrr": 1.0,
-          "ranked": [
-            "P136",
-            "P057",
-            "P064",
-            "P184",
-            "P125"
-          ]
-        },
-        {
-          "id": "s01",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.9055866445611575,
-          "mrr": 1.0,
-          "ranked": [
-            "P038",
-            "P187",
-            "P069",
-            "P142",
-            "P111"
-          ]
-        },
-        {
-          "id": "s03",
-          "precision": 0.2,
-          "recall": 0.25,
-          "ndcg": 0.15101961822780524,
-          "mrr": 0.2,
-          "ranked": [
-            "P178",
-            "P162",
-            "P100",
-            "P005",
-            "P122"
-          ]
-        },
-        {
-          "id": "s05",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.4437016069115603,
-          "mrr": 0.5,
-          "ranked": [
-            "P042",
-            "P190",
-            "P062",
-            "P047",
-            "P056"
-          ]
-        },
-        {
-          "id": "m01",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.6291344046077069,
-          "mrr": 0.5,
-          "ranked": [
-            "P172",
-            "P140",
-            "P066",
-            "P137",
-            "P126"
-          ]
-        }
-      ]
-    },
-    "test": {
-      "precision": 0.4,
-      "recall": 0.5625,
-      "ndcg": 0.6965415626391724,
-      "mrr": 0.875,
-      "coverage": 0.265,
-      "diversity": 0.9312078819779743,
-      "per_query": [
-        {
-          "id": "q02",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.8295723276165339,
-          "mrr": 1.0,
-          "ranked": [
-            "P069",
-            "P055",
-            "P038",
-            "P086",
-            "P060"
-          ]
-        },
-        {
-          "id": "q04",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.9260446319296772,
-          "mrr": 1.0,
-          "ranked": [
-            "P177",
-            "P181",
-            "P004",
-            "P043",
-            "P117"
-          ]
-        },
-        {
-          "id": "q06",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.8344475896326595,
-          "mrr": 1.0,
-          "ranked": [
-            "P131",
-            "P145",
-            "P128",
-            "P149",
-            "P056"
-          ]
-        },
-        {
-          "id": "q08",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.7959761332981399,
-          "mrr": 1.0,
-          "ranked": [
-            "P070",
-            "P091",
-            "P147",
-            "P066",
-            "P049"
-          ]
-        },
-        {
-          "id": "q10",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.5826065381492406,
-          "mrr": 0.5,
-          "ranked": [
-            "P144",
-            "P195",
-            "P157",
-            "P104",
-            "P142"
-          ]
-        },
-        {
-          "id": "q12",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.5826065381492406,
-          "mrr": 1.0,
-          "ranked": [
-            "P013",
-            "P007",
-            "P023",
-            "P057",
-            "P199"
-          ]
-        },
-        {
-          "id": "q14",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.9072836011519267,
-          "mrr": 1.0,
-          "ranked": [
-            "P030",
-            "P002",
-            "P152",
-            "P106",
-            "P068"
-          ]
-        },
-        {
-          "id": "q16",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.8472668887613066,
-          "mrr": 1.0,
-          "ranked": [
-            "P021",
-            "P192",
-            "P163",
-            "P195",
-            "P102"
-          ]
-        },
-        {
-          "id": "s02",
-          "precision": 0.0,
-          "recall": 0.0,
-          "ndcg": 0.0,
-          "mrr": 0.0,
-          "ranked": [
-            "P069",
-            "P050",
-            "P056",
-            "P156",
-            "P003"
-          ]
-        },
-        {
-          "id": "s04",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.9072836011519267,
-          "mrr": 1.0,
-          "ranked": [
-            "P181",
-            "P004",
-            "P117",
-            "P043",
-            "P172"
-          ]
-        },
-        {
-          "id": "s06",
-          "precision": 0.2,
-          "recall": 0.3333333333333333,
-          "ndcg": 0.5562983930884396,
-          "mrr": 1.0,
-          "ranked": [
-            "P052",
-            "P124",
-            "P026",
-            "P075",
-            "P179"
-          ]
-        },
-        {
-          "id": "m02",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.5891125087409779,
-          "mrr": 1.0,
-          "ranked": [
-            "P134",
-            "P100",
-            "P148",
-            "P122",
-            "P184"
-          ]
-        }
-      ]
-    },
-    "config": {
-      "name": "V1 vi-norm",
-      "normalize_vietnamese": true,
-      "field_weights": null,
-      "ngram_range": [
-        1,
-        2
-      ],
-      "sublinear_tf": false,
-      "stop_words": null,
-      "similarity_weight": 0.88,
-      "category_bonus": 0.12
-    }
-  },
-  {
-    "name": "V2 vi-norm + unigram",
+    "name": "V1 unigram",
     "dev": {
       "precision": 0.48333333333333334,
       "recall": 0.7083333333333334,
@@ -1102,8 +729,7 @@
       ]
     },
     "config": {
-      "name": "V2 vi-norm + unigram",
-      "normalize_vietnamese": true,
+      "name": "V1 unigram",
       "field_weights": null,
       "ngram_range": [
         1,
@@ -1116,7 +742,7 @@
     }
   },
   {
-    "name": "V3 vi-norm + sublinear-tf",
+    "name": "V2 sublinear-tf",
     "dev": {
       "precision": 0.55,
       "recall": 0.7916666666666666,
@@ -1474,8 +1100,7 @@
       ]
     },
     "config": {
-      "name": "V3 vi-norm + sublinear-tf",
-      "normalize_vietnamese": true,
+      "name": "V2 sublinear-tf",
       "field_weights": null,
       "ngram_range": [
         1,
@@ -1488,7 +1113,378 @@
     }
   },
   {
-    "name": "V4 vi-norm + sublinear-tf + english stop-words",
+    "name": "V3 english stop-words",
+    "dev": {
+      "precision": 0.5166666666666666,
+      "recall": 0.7430555555555556,
+      "ndcg": 0.758319005155984,
+      "mrr": 0.8194444444444444,
+      "coverage": 0.235,
+      "diversity": 0.8991329976320432,
+      "per_query": [
+        {
+          "id": "q01",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.9260446319296772,
+          "mrr": 1.0,
+          "ranked": [
+            "P024",
+            "P038",
+            "P069",
+            "P187",
+            "P081"
+          ]
+        },
+        {
+          "id": "q03",
+          "precision": 0.6,
+          "recall": 0.5,
+          "ndcg": 0.6992148198508502,
+          "mrr": 1.0,
+          "ranked": [
+            "P031",
+            "P122",
+            "P148",
+            "P006",
+            "P178"
+          ]
+        },
+        {
+          "id": "q05",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.4981892574664129,
+          "mrr": 0.5,
+          "ranked": [
+            "P126",
+            "P062",
+            "P156",
+            "P099",
+            "P185"
+          ]
+        },
+        {
+          "id": "q07",
+          "precision": 0.6,
+          "recall": 1.0,
+          "ndcg": 0.9469024295259745,
+          "mrr": 1.0,
+          "ranked": [
+            "P068",
+            "P140",
+            "P137",
+            "P172",
+            "P066"
+          ]
+        },
+        {
+          "id": "q09",
+          "precision": 0.6,
+          "recall": 1.0,
+          "ndcg": 1.0,
+          "mrr": 1.0,
+          "ranked": [
+            "P061",
+            "P153",
+            "P107",
+            "P199",
+            "P134"
+          ]
+        },
+        {
+          "id": "q11",
+          "precision": 0.6,
+          "recall": 1.0,
+          "ndcg": 0.9871451602176229,
+          "mrr": 1.0,
+          "ranked": [
+            "P124",
+            "P011",
+            "P052",
+            "P079",
+            "P039"
+          ]
+        },
+        {
+          "id": "q13",
+          "precision": 0.6,
+          "recall": 1.0,
+          "ndcg": 1.0,
+          "mrr": 1.0,
+          "ranked": [
+            "P052",
+            "P039",
+            "P037",
+            "P026",
+            "P053"
+          ]
+        },
+        {
+          "id": "q15",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.8318724637288825,
+          "mrr": 1.0,
+          "ranked": [
+            "P136",
+            "P064",
+            "P057",
+            "P125",
+            "P184"
+          ]
+        },
+        {
+          "id": "s01",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.9055866445611575,
+          "mrr": 1.0,
+          "ranked": [
+            "P038",
+            "P069",
+            "P187",
+            "P142",
+            "P111"
+          ]
+        },
+        {
+          "id": "s03",
+          "precision": 0.4,
+          "recall": 0.5,
+          "ndcg": 0.36331756126716835,
+          "mrr": 0.3333333333333333,
+          "ranked": [
+            "P178",
+            "P162",
+            "P031",
+            "P122",
+            "P100"
+          ]
+        },
+        {
+          "id": "s05",
+          "precision": 0.2,
+          "recall": 0.3333333333333333,
+          "ndcg": 0.35098520806348704,
+          "mrr": 0.5,
+          "ranked": [
+            "P042",
+            "P190",
+            "P047",
+            "P056",
+            "P131"
+          ]
+        },
+        {
+          "id": "m01",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.5905698852605757,
+          "mrr": 0.5,
+          "ranked": [
+            "P172",
+            "P066",
+            "P137",
+            "P140",
+            "P126"
+          ]
+        }
+      ]
+    },
+    "test": {
+      "precision": 0.43333333333333335,
+      "recall": 0.6041666666666666,
+      "ndcg": 0.7230933919424863,
+      "mrr": 0.9166666666666666,
+      "coverage": 0.26,
+      "diversity": 0.9287078399726497,
+      "per_query": [
+        {
+          "id": "q02",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.8295723276165339,
+          "mrr": 1.0,
+          "ranked": [
+            "P069",
+            "P055",
+            "P038",
+            "P086",
+            "P060"
+          ]
+        },
+        {
+          "id": "q04",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.9260446319296772,
+          "mrr": 1.0,
+          "ranked": [
+            "P177",
+            "P181",
+            "P004",
+            "P117",
+            "P020"
+          ]
+        },
+        {
+          "id": "q06",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.8344475896326595,
+          "mrr": 1.0,
+          "ranked": [
+            "P131",
+            "P145",
+            "P128",
+            "P056",
+            "P149"
+          ]
+        },
+        {
+          "id": "q08",
+          "precision": 0.4,
+          "recall": 0.5,
+          "ndcg": 0.7959761332981399,
+          "mrr": 1.0,
+          "ranked": [
+            "P070",
+            "P091",
+            "P147",
+            "P066",
+            "P049"
+          ]
+        },
+        {
+          "id": "q10",
+          "precision": 0.4,
+          "recall": 0.5,
+          "ndcg": 0.5826065381492406,
+          "mrr": 0.5,
+          "ranked": [
+            "P144",
+            "P195",
+            "P157",
+            "P053",
+            "P142"
+          ]
+        },
+        {
+          "id": "q12",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.5826065381492406,
+          "mrr": 1.0,
+          "ranked": [
+            "P013",
+            "P007",
+            "P023",
+            "P057",
+            "P199"
+          ]
+        },
+        {
+          "id": "q14",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.9072836011519267,
+          "mrr": 1.0,
+          "ranked": [
+            "P030",
+            "P002",
+            "P152",
+            "P106",
+            "P038"
+          ]
+        },
+        {
+          "id": "q16",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.8472668887613066,
+          "mrr": 1.0,
+          "ranked": [
+            "P021",
+            "P192",
+            "P163",
+            "P118",
+            "P102"
+          ]
+        },
+        {
+          "id": "s02",
+          "precision": 0.2,
+          "recall": 0.25,
+          "ndcg": 0.325027967813913,
+          "mrr": 0.5,
+          "ranked": [
+            "P056",
+            "P099",
+            "P069",
+            "P003",
+            "P050"
+          ]
+        },
+        {
+          "id": "s04",
+          "precision": 0.4,
+          "recall": 0.6666666666666666,
+          "ndcg": 0.8344475896326595,
+          "mrr": 1.0,
+          "ranked": [
+            "P181",
+            "P117",
+            "P004",
+            "P139",
+            "P020"
+          ]
+        },
+        {
+          "id": "s06",
+          "precision": 0.2,
+          "recall": 0.3333333333333333,
+          "ndcg": 0.5562983930884396,
+          "mrr": 1.0,
+          "ranked": [
+            "P052",
+            "P124",
+            "P026",
+            "P053",
+            "P075"
+          ]
+        },
+        {
+          "id": "m02",
+          "precision": 0.6,
+          "recall": 0.75,
+          "ndcg": 0.6555425040860987,
+          "mrr": 1.0,
+          "ranked": [
+            "P134",
+            "P100",
+            "P148",
+            "P031",
+            "P122"
+          ]
+        }
+      ]
+    },
+    "config": {
+      "name": "V3 english stop-words",
+      "field_weights": null,
+      "ngram_range": [
+        1,
+        2
+      ],
+      "sublinear_tf": false,
+      "stop_words": "english",
+      "similarity_weight": 0.88,
+      "category_bonus": 0.12
+    }
+  },
+  {
+    "name": "V4 sublinear-tf + english stop-words",
     "dev": {
       "precision": 0.5833333333333334,
       "recall": 0.8402777777777778,
@@ -1846,8 +1842,7 @@
       ]
     },
     "config": {
-      "name": "V4 vi-norm + sublinear-tf + english stop-words",
-      "normalize_vietnamese": true,
+      "name": "V4 sublinear-tf + english stop-words",
       "field_weights": null,
       "ngram_range": [
         1,
@@ -1860,7 +1855,7 @@
     }
   },
   {
-    "name": "V5 vi-norm + fields (equal)",
+    "name": "V5 fields (equal)",
     "dev": {
       "precision": 0.35,
       "recall": 0.5069444444444444,
@@ -2218,8 +2213,7 @@
       ]
     },
     "config": {
-      "name": "V5 vi-norm + fields (equal)",
-      "normalize_vietnamese": true,
+      "name": "V5 fields (equal)",
       "field_weights": {
         "title": 1.0,
         "category": 1.0,
@@ -2238,7 +2232,7 @@
     }
   },
   {
-    "name": "V6 fields (tuned, no vi-norm)",
+    "name": "V6 fields (tuned)",
     "dev": {
       "precision": 0.5166666666666667,
       "recall": 0.75,
@@ -2596,8 +2590,7 @@
       ]
     },
     "config": {
-      "name": "V6 fields (tuned, no vi-norm)",
-      "normalize_vietnamese": false,
+      "name": "V6 fields (tuned)",
       "field_weights": {
         "title": 3.0,
         "category": 1.0,
@@ -2616,385 +2609,7 @@
     }
   },
   {
-    "name": "V7 vi-norm + fields (tuned)",
-    "dev": {
-      "precision": 0.5166666666666667,
-      "recall": 0.75,
-      "ndcg": 0.7750206124023449,
-      "mrr": 0.8402777777777778,
-      "coverage": 0.245,
-      "diversity": 0.8178493712101971,
-      "per_query": [
-        {
-          "id": "q01",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.8401851084845681,
-          "mrr": 1.0,
-          "ranked": [
-            "P024",
-            "P038",
-            "P187",
-            "P081",
-            "P086"
-          ]
-        },
-        {
-          "id": "q03",
-          "precision": 0.8,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.830419897363192,
-          "mrr": 1.0,
-          "ranked": [
-            "P031",
-            "P006",
-            "P178",
-            "P122",
-            "P088"
-          ]
-        },
-        {
-          "id": "q05",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.8854598815714875,
-          "mrr": 1.0,
-          "ranked": [
-            "P062",
-            "P056",
-            "P099",
-            "P156",
-            "P176"
-          ]
-        },
-        {
-          "id": "q07",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9674679834891694,
-          "mrr": 1.0,
-          "ranked": [
-            "P068",
-            "P140",
-            "P137",
-            "P066",
-            "P172"
-          ]
-        },
-        {
-          "id": "q09",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9871451602176229,
-          "mrr": 1.0,
-          "ranked": [
-            "P153",
-            "P061",
-            "P199",
-            "P107",
-            "P134"
-          ]
-        },
-        {
-          "id": "q11",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9871451602176229,
-          "mrr": 1.0,
-          "ranked": [
-            "P124",
-            "P011",
-            "P052",
-            "P079",
-            "P039"
-          ]
-        },
-        {
-          "id": "q13",
-          "precision": 0.6,
-          "recall": 1.0,
-          "ndcg": 0.9469024295259745,
-          "mrr": 1.0,
-          "ranked": [
-            "P052",
-            "P039",
-            "P026",
-            "P075",
-            "P037"
-          ]
-        },
-        {
-          "id": "q15",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.8318724637288825,
-          "mrr": 1.0,
-          "ranked": [
-            "P136",
-            "P057",
-            "P064",
-            "P125",
-            "P184"
-          ]
-        },
-        {
-          "id": "s01",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.7959761332981399,
-          "mrr": 1.0,
-          "ranked": [
-            "P038",
-            "P187",
-            "P111",
-            "P040",
-            "P104"
-          ]
-        },
-        {
-          "id": "s03",
-          "precision": 0.2,
-          "recall": 0.25,
-          "ndcg": 0.16812753627111748,
-          "mrr": 0.25,
-          "ranked": [
-            "P178",
-            "P162",
-            "P170",
-            "P122",
-            "P005"
-          ]
-        },
-        {
-          "id": "s05",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.4933547915705473,
-          "mrr": 0.3333333333333333,
-          "ranked": [
-            "P042",
-            "P056",
-            "P190",
-            "P050",
-            "P036"
-          ]
-        },
-        {
-          "id": "m01",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.5661908030898144,
-          "mrr": 0.5,
-          "ranked": [
-            "P172",
-            "P066",
-            "P137",
-            "P126",
-            "P140"
-          ]
-        }
-      ]
-    },
-    "test": {
-      "precision": 0.3666666666666667,
-      "recall": 0.5138888888888888,
-      "ndcg": 0.6389057361447088,
-      "mrr": 0.8333333333333334,
-      "coverage": 0.255,
-      "diversity": 0.8253850162126549,
-      "per_query": [
-        {
-          "id": "q02",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.46674505588720844,
-          "mrr": 0.5,
-          "ranked": [
-            "P055",
-            "P069",
-            "P086",
-            "P038",
-            "P169"
-          ]
-        },
-        {
-          "id": "q04",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.8810783669439536,
-          "mrr": 1.0,
-          "ranked": [
-            "P177",
-            "P004",
-            "P181",
-            "P117",
-            "P020"
-          ]
-        },
-        {
-          "id": "q06",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.8344475896326595,
-          "mrr": 1.0,
-          "ranked": [
-            "P131",
-            "P056",
-            "P128",
-            "P145",
-            "P149"
-          ]
-        },
-        {
-          "id": "q08",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.7520764230169481,
-          "mrr": 1.0,
-          "ranked": [
-            "P070",
-            "P066",
-            "P129",
-            "P091",
-            "P147"
-          ]
-        },
-        {
-          "id": "q10",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.4108874912590222,
-          "mrr": 0.5,
-          "ranked": [
-            "P104",
-            "P157",
-            "P108",
-            "P196",
-            "P026"
-          ]
-        },
-        {
-          "id": "q12",
-          "precision": 0.6,
-          "recall": 0.75,
-          "ndcg": 0.5826065381492406,
-          "mrr": 1.0,
-          "ranked": [
-            "P013",
-            "P007",
-            "P023",
-            "P199",
-            "P077"
-          ]
-        },
-        {
-          "id": "q14",
-          "precision": 0.2,
-          "recall": 0.3333333333333333,
-          "ndcg": 0.5562983930884396,
-          "mrr": 1.0,
-          "ranked": [
-            "P030",
-            "P152",
-            "P145",
-            "P038",
-            "P068"
-          ]
-        },
-        {
-          "id": "q16",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.878961873034099,
-          "mrr": 1.0,
-          "ranked": [
-            "P021",
-            "P163",
-            "P192",
-            "P118",
-            "P102"
-          ]
-        },
-        {
-          "id": "s02",
-          "precision": 0.0,
-          "recall": 0.0,
-          "ndcg": 0.0,
-          "mrr": 0.0,
-          "ranked": [
-            "P056",
-            "P050",
-            "P089",
-            "P185",
-            "P096"
-          ]
-        },
-        {
-          "id": "s04",
-          "precision": 0.4,
-          "recall": 0.6666666666666666,
-          "ndcg": 0.9072836011519267,
-          "mrr": 1.0,
-          "ranked": [
-            "P181",
-            "P004",
-            "P199",
-            "P117",
-            "P020"
-          ]
-        },
-        {
-          "id": "s06",
-          "precision": 0.2,
-          "recall": 0.3333333333333333,
-          "ndcg": 0.5562983930884396,
-          "mrr": 1.0,
-          "ranked": [
-            "P052",
-            "P124",
-            "P026",
-            "P075",
-            "P040"
-          ]
-        },
-        {
-          "id": "m02",
-          "precision": 0.4,
-          "recall": 0.5,
-          "ndcg": 0.8401851084845681,
-          "mrr": 1.0,
-          "ranked": [
-            "P134",
-            "P006",
-            "P170",
-            "P100",
-            "P178"
-          ]
-        }
-      ]
-    },
-    "config": {
-      "name": "V7 vi-norm + fields (tuned)",
-      "normalize_vietnamese": true,
-      "field_weights": {
-        "title": 3.0,
-        "category": 1.0,
-        "brand": 0.0,
-        "description": 2.0,
-        "tags": 1.0
-      },
-      "ngram_range": [
-        1,
-        2
-      ],
-      "sublinear_tf": false,
-      "stop_words": null,
-      "similarity_weight": 0.88,
-      "category_bonus": 0.12
-    }
-  },
-  {
-    "name": "V8 vi-norm + english stop-words + fields (tuned)",
+    "name": "V7 english stop-words + fields (tuned)",
     "dev": {
       "precision": 0.5333333333333333,
       "recall": 0.7708333333333334,
@@ -3352,8 +2967,7 @@
       ]
     },
     "config": {
-      "name": "V8 vi-norm + english stop-words + fields (tuned)",
-      "normalize_vietnamese": true,
+      "name": "V7 english stop-words + fields (tuned)",
       "field_weights": {
         "title": 3.0,
         "category": 1.0,

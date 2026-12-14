@@ -566,10 +566,6 @@ with tab_metrics:
     config_rows = [
         {"Tham số": "Tên cấu hình", "Giá trị": config.name},
         {
-            "Tham số": "Chuẩn hóa văn bản",
-            "Giá trị": "Bật" if config.normalize_vietnamese else "Tắt",
-        },
-        {
             "Tham số": "Sublinear TF",
             "Giá trị": "Bật" if config.sublinear_tf else "Tắt",
         },
