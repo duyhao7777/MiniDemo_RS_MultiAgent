@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from textwrap import shorten
 
@@ -12,32 +13,23 @@ from agents import (
     Product,
     Recommendation,
     User,
-    UserInteraction,
     load_catalog,
-    load_interactions,
     load_users,
-    normalize_vietnamese,
 )
 from agents.evaluation_agent import EvaluationMetrics
 
-DATA_DIR = Path(__file__).parent / "data"
+ROOT = Path(__file__).parent
+DATA_DIR = ROOT / "data"
+ASSET_DIR = ROOT / "assets"
 DATA_PATH = DATA_DIR / "catalog.csv"
 USERS_PATH = DATA_DIR / "users.csv"
-INTERACTIONS_PATH = DATA_DIR / "user_interactions.csv"
+HERO_IMAGE = ASSET_DIR / "hero-store.png"
+PRODUCT_IMAGE_FALLBACK = ASSET_DIR / "product-placeholder.png"
 
-NO_CATEGORY = "Tất cả danh mục"
-MODEL_OPTIONS = {
-    "Mới (Sublinear TF + English stop-words)": False,
-    "Baseline (Bản gốc)": True,
-}
-DEFAULT_MODEL = "Mới (Sublinear TF + English stop-words)"
-def category_label(category: str) -> str:
-    return category
+ANY_CATEGORY = "Any category"
+MODEL_OPTIONS = {"Current model": False, "Baseline model": True}
 
 
-# --------------------------------------------------------------------------- #
-# Dữ liệu & backend
-# --------------------------------------------------------------------------- #
 @st.cache_data
 def get_catalog() -> tuple[Product, ...]:
     return tuple(load_catalog(DATA_PATH))
@@ -48,15 +40,187 @@ def get_users() -> tuple[User, ...]:
     return tuple(load_users(USERS_PATH))
 
 
-@st.cache_data
-def get_interactions() -> tuple[UserInteraction, ...]:
-    return tuple(load_interactions(INTERACTIONS_PATH))
-
-
 @st.cache_resource
 def get_coordinator(use_baseline: bool) -> CoordinatorAgent:
     config = BASELINE_CONFIG if use_baseline else DEFAULT_CONFIG
     return CoordinatorAgent(list(get_catalog()), config=config)
+
+
+def shorten_text(text: str, width: int) -> str:
+    return shorten(text, width=width, placeholder="…")
+
+
+def format_price(price_vnd: int) -> str:
+    return "Price unavailable" if price_vnd <= 0 else f"₫{price_vnd:,.0f}"
+
+
+def tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
+def display_explanation(text: str) -> str:
+    """Translate the current explanation templates for the English storefront."""
+    translations = (
+        ("Cùng danh mục ", "Same category: "),
+        (", đúng danh mục bạn ưu tiên", " and matches your preferred category"),
+        ("Khớp danh mục ưu tiên ", "Matches your preferred category: "),
+        ("Cùng thương hiệu ", "Same brand: "),
+        ("Chung chủ đề: ", "Shared topics: "),
+        ("Khớp từ khóa: ", "Matched keywords: "),
+        ("Nội dung rất gần với sản phẩm bạn chọn", "Product details closely match your selected item"),
+        ("Nội dung có liên quan với sản phẩm bạn chọn", "Product details relate to your selected item"),
+        (
+            "Nội dung có một số điểm tương đồng với sản phẩm bạn chọn",
+            "Product details share a few features with your selected item",
+        ),
+        ("Nội dung rất gần với mô tả sở thích của bạn", "Product details closely match your search"),
+        ("Nội dung có liên quan với mô tả sở thích của bạn", "Product details relate to your search"),
+        (
+            "Nội dung có một số điểm tương đồng với mô tả sở thích của bạn",
+            "Product details share a few features with your search",
+        ),
+        ("độ tương đồng TF-IDF", "TF-IDF similarity"),
+    )
+    translated = text
+    for source, target in translations:
+        translated = translated.replace(source, target)
+    if translated == text and re.search(r"[À-ỹĐđ]", text):
+        return "Recommended because its product details match your search."
+    return translated
+
+
+def init_session_state(default_user_id: str) -> None:
+    defaults = {
+        "active_user": None,
+        "login_profile": default_user_id,
+        "profile_switch": default_user_id,
+        "active_section": "Home",
+        "preferences": "",
+        "seed_choice": "",
+        "category_choice": ANY_CATEGORY,
+        "result_filter_category": ANY_CATEGORY,
+        "only_selected_category": False,
+        "sort_mode": "Best match",
+        "limit": 6,
+        "model_mode": "Current model",
+        "has_submitted": False,
+        "cart_items": [],
+        "favorite_ids": [],
+    }
+    for key, value in defaults.items():
+        st.session_state.setdefault(key, value)
+
+
+def login_user(users_by_id: dict[str, User]) -> None:
+    user_id = st.session_state["login_profile"]
+    st.session_state["active_user"] = user_id
+    st.session_state["profile_switch"] = user_id
+    st.session_state["category_choice"] = users_by_id[user_id].preferred_category
+    st.session_state["result_filter_category"] = ANY_CATEGORY
+    st.session_state["active_section"] = "Home"
+    st.session_state["has_submitted"] = False
+
+
+def change_user(users_by_id: dict[str, User]) -> None:
+    user_id = st.session_state["profile_switch"]
+    st.session_state["active_user"] = user_id
+    st.session_state["category_choice"] = users_by_id[user_id].preferred_category
+    st.session_state["result_filter_category"] = ANY_CATEGORY
+    st.session_state["preferences"] = ""
+    st.session_state["seed_choice"] = ""
+    st.session_state["has_submitted"] = False
+    st.session_state["active_section"] = "Home"
+
+
+def submit_search() -> None:
+    st.session_state["has_submitted"] = True
+    st.session_state["active_section"] = "Recommendations"
+
+
+def select_category(category: str) -> None:
+    st.session_state["preferences"] = category
+    st.session_state["category_choice"] = category
+    st.session_state["result_filter_category"] = category
+    st.session_state["only_selected_category"] = True
+    st.session_state["has_submitted"] = True
+    st.session_state["active_section"] = "Recommendations"
+
+
+def select_seed(product_id: str) -> None:
+    st.session_state["seed_choice"] = product_id
+    st.session_state["preferences"] = ""
+    st.session_state["result_filter_category"] = ANY_CATEGORY
+    st.session_state["only_selected_category"] = False
+    st.session_state["has_submitted"] = True
+    st.session_state["active_section"] = "Recommendations"
+
+
+def select_home() -> None:
+    st.session_state["active_section"] = "Home"
+
+
+def open_favorites() -> None:
+    st.session_state["active_section"] = "Favorites"
+
+
+def open_cart() -> None:
+    st.session_state["active_section"] = "Cart"
+
+
+def add_to_cart(product_id: str) -> None:
+    st.session_state["cart_items"].append(product_id)
+
+
+def toggle_favorite(product_id: str) -> None:
+    favorite_ids = st.session_state["favorite_ids"]
+    if product_id in favorite_ids:
+        favorite_ids.remove(product_id)
+    else:
+        favorite_ids.append(product_id)
+
+
+def inject_storefront_styles() -> None:
+    st.html(
+        """
+        <style>
+          .stApp { background: #f6f7fb; color: #1c2037; }
+          [data-testid="stHeader"] { background: transparent; }
+          [data-testid="stMainBlockContainer"] { max-width: 1440px; padding-top: .3rem; }
+          .st-key-top_strip { background: #1d2142; color: #fff; border-radius: 8px 8px 0 0; padding: 0 1rem; }
+          .st-key-top_strip p { color: #f6f5ff; font-size: .78rem; margin: .15rem 0; }
+          .st-key-store_header { background: #fff; padding: .25rem .75rem; border-bottom: 1px solid #e8eaf1; }
+          .st-key-store_header h2 { margin: 0; color: #222541; }
+          .nova-logo { display: flex; align-items: center; gap: .65rem; min-height: 3.2rem; color: #20233d; font-weight: 800; font-size: 1.35rem; letter-spacing: -.04em; }
+          .nova-logo-mark { display: grid; place-items: center; width: 2.55rem; height: 2.55rem; border-radius: .8rem; color: #fff; background: linear-gradient(135deg,#7768ff,#5144d5); font-size: 1.55rem; box-shadow: 0 4px 10px rgba(92,78,220,.2); }
+          .nova-logo-word { display: flex; flex-direction: column; line-height: .9; }
+          .nova-logo-word small { margin-top: .35rem; font-size: .43rem; letter-spacing: .18em; color: #83879a; font-weight: 700; }
+          .st-key-search_shell { background: #fafbfe; border: 1px solid #dfe2ec; border-radius: 14px; padding: .25rem .65rem; }
+          .st-key-search_shell [data-testid="stTextInput"] input { border: 0; background: transparent; }
+          .st-key-category_nav { background: #fff; border-bottom: 1px solid #e7e9f0; padding: 0 .5rem .25rem; }
+          .st-key-category_nav button { background: transparent; border: 0; border-radius: 0; color: #73778c; font-size: .82rem; }
+          .st-key-category_nav button:hover { color: #6556e8; background: #f5f3ff; }
+          .st-key-nova_hero { background: linear-gradient(112deg, #202341 0%, #34376f 57%, #514c9c 100%); color: #fff; border-radius: 20px; padding: 2.2rem 2.6rem; margin: 1.4rem 0 2.2rem; }
+          .st-key-nova_hero h1, .st-key-nova_hero p, .st-key-nova_hero [data-testid="stCaptionContainer"] { color: #fff !important; }
+          .st-key-nova_hero h1 { font-size: clamp(2rem, 3.2vw, 3.15rem); line-height: 1.08; }
+          .st-key-nova_hero [data-testid="stImage"] img { border-radius: 18px; }
+          .st-key-nova_hero [data-testid="stButton"] button { background: #fff; color: #5446d5; border: 0; font-weight: 700; }
+          [class*="st-key-category_tile_"] { background: #fff; border: 1px solid #e7e9f1; border-radius: 14px; padding: .55rem; }
+          [class*="st-key-product_card_"] { background: #fff; border: 1px solid #e5e8f0; border-radius: 16px; padding: .7rem; box-shadow: 0 3px 12px rgba(31, 36, 69, .035); }
+          [class*="st-key-product_card_"] [data-testid="stImage"] img { border-radius: 12px; aspect-ratio: 1 / .88; object-fit: cover; }
+          [class*="st-key-product_card_"] h3 { font-size: 1rem; line-height: 1.3; min-height: 2.5rem; }
+          [class*="st-key-product_card_"] [data-testid="stButton"] button { border-radius: 10px; }
+          .st-key-feature_band { background: #eceaff; border-radius: 16px; padding: .8rem 1.1rem; margin: 1.5rem 0; }
+          .st-key-feature_band p { margin-bottom: 0; }
+          .st-key-store_footer { border-top: 1px solid #e5e8f0; margin-top: 2.5rem; padding-top: .8rem; color: #797d90; }
+          [data-testid="stSidebar"] { background: #fff; }
+          @media (max-width: 760px) {
+            .st-key-nova_hero { padding: 1.3rem; }
+            .st-key-nova_hero h1 { font-size: 2rem; }
+            [class*="st-key-product_card_"] { padding: .45rem; }
+          }
+        </style>
+        """
+    )
 
 
 def run_recommendation(
@@ -66,545 +230,614 @@ def run_recommendation(
     preferred_category: str | None,
     limit: int,
     only_selected_category: bool,
+    result_filter_category: str,
 ) -> tuple[list[Recommendation], EvaluationMetrics, bool]:
-    """Gọi CoordinatorAgent qua một điểm trung gian để dễ cập nhật khi API thay đổi."""
-    is_filtered = only_selected_category and preferred_category is not None
+    hard_category = result_filter_category != ANY_CATEGORY
+    category = result_filter_category if hard_category else preferred_category
+    strict_filter = hard_category or (only_selected_category and category is not None)
     recommendations, metrics = coordinator.recommend(
         seed_product_id=seed_product_id,
         preferences=preferences,
-        preferred_category=preferred_category,
+        preferred_category=category,
         limit=limit,
-        only_preferred_category=is_filtered,
+        only_preferred_category=strict_filter,
     )
-    return recommendations, metrics, is_filtered
+    return recommendations, metrics, strict_filter
 
 
-# --------------------------------------------------------------------------- #
-# Tiện ích hiển thị
-# --------------------------------------------------------------------------- #
-def format_price(price_vnd: int) -> str:
-    if price_vnd <= 0:
-        return "Chưa có giá"
-    return f"{price_vnd:,.0f} đ".replace(",", ".")
+def render_top_strip() -> None:
+    with st.container(key="top_strip"):
+        left, right = st.columns([2.5, 1], vertical_alignment="center")
+        with left:
+            st.caption("✦ NOVA SMART COMMERCE — Discover a smarter shopping experience")
+        with right:
+            st.caption("Personal product discovery demo")
 
 
-def short(text: str, width: int) -> str:
-    return shorten(text, width=width, placeholder="…")
-
-
-def render_tag_badges(
-    product: Product,
-    seed_product: Product | None,
-    query_tokens: set[str],
-    max_tags: int = 6,
-) -> str:
-    """Tag khớp với sản phẩm gốc hoặc từ khóa được tô xanh."""
-    seed_tags = set(seed_product.tags) if seed_product else set()
-    badges = []
-    for tag in product.tags[:max_tags]:
-        tag_tokens = set(normalize_vietnamese(tag).split())
-        label = tag.replace("-", " ")
-        if tag in seed_tags or query_tokens & tag_tokens:
-            badges.append(f":green-badge[{label}]")
-        else:
-            badges.append(f":gray-badge[{label}]")
-    return " ".join(badges)
-
-
-def build_catalog_rows(products: tuple[Product, ...]) -> list[dict[str, str]]:
-    return [
-        {
-            "Mã": product.product_id,
-            "Sản phẩm": product.title,
-            "Danh mục": category_label(product.category),
-            "Thương hiệu": product.brand,
-            "Giá": format_price(product.price_vnd),
-            "Đánh giá": f"★ {product.rating:.1f} ({product.review_count:,})",
-            "Tags": ", ".join(tag.replace("-", " ") for tag in product.tags),
-        }
-        for product in products
-    ]
-
-
-# --------------------------------------------------------------------------- #
-# Session state & callbacks
-# --------------------------------------------------------------------------- #
-def init_session_state(default_user_id: str) -> None:
-    st.session_state.setdefault("active_user", None)
-    st.session_state.setdefault("login_profile", default_user_id)
-    st.session_state.setdefault("seed_choice", "")
-    st.session_state.setdefault("preferences", "")
-    st.session_state.setdefault("category_choice", NO_CATEGORY)
-    st.session_state.setdefault("only_selected_category", False)
-    st.session_state.setdefault("limit", 6)
-    st.session_state.setdefault("model_mode", DEFAULT_MODEL)
-    st.session_state.setdefault("has_submitted", False)
-
-
-def logout_demo() -> None:
-    st.session_state["active_user"] = None
-    st.session_state["has_submitted"] = False
-    st.session_state["seed_choice"] = ""
-    st.session_state["preferences"] = ""
-    st.session_state["category_choice"] = NO_CATEGORY
-    st.session_state["only_selected_category"] = False
-
-
-def mark_submitted() -> None:
-    st.session_state["has_submitted"] = True
-
-
-def select_seed_from_card(product_id: str) -> None:
-    st.session_state["seed_choice"] = product_id
-    st.session_state["has_submitted"] = True
-
-
-def reset_filters() -> None:
-    st.session_state["seed_choice"] = ""
-    st.session_state["preferences"] = ""
-    st.session_state["category_choice"] = NO_CATEGORY
-    st.session_state["only_selected_category"] = False
-    st.session_state["limit"] = 6
-    st.session_state["has_submitted"] = False
-
-
-# --------------------------------------------------------------------------- #
-# Trang đăng nhập
-# --------------------------------------------------------------------------- #
-def render_login_page(users_by_id: dict[str, User]) -> None:
-    with st.sidebar:
-        st.markdown("### :material/auto_awesome: Beauty Finder")
-        st.caption("Gợi ý sản phẩm chăm sóc cá nhân")
-        st.badge("Chế độ demo", icon=":material/science:", color="orange")
-
-    st.space("large")
-    left, right = st.columns([1.1, 0.9], gap="large", vertical_alignment="center")
-
-    with left:
-        st.badge("BEAUTY FINDER · BẢN DEMO", icon=":material/auto_awesome:", color="orange")
-        st.title("Chăm sóc theo gu của bạn")
-        st.write(
-            "Khám phá sản phẩm làm đẹp bằng cách tìm theo tên sản phẩm hoặc mô tả "
-            "điều bạn đang cần."
+def render_header(
+    users_by_id: dict[str, User],
+    logged_in: bool,
+    products: tuple[Product, ...],
+) -> None:
+    render_top_strip()
+    with st.container(key="store_header"):
+        brand_col, search_col, favorite_col, cart_col, profile_col = st.columns(
+            [1.05, 4.05, 1.15, 0.9, 1.0], vertical_alignment="center"
         )
-        st.space("medium")
-        with st.container(border=True):
-            st.markdown("#### Bắt đầu trong ba bước")
-            st.caption(":material/person:  Chọn một hồ sơ demo có sẵn")
-            st.caption(":material/search:  Tìm bằng sản phẩm hoặc từ khóa")
-            st.caption(":material/lightbulb:  Xem lý do và độ phù hợp của gợi ý")
-        st.caption("Catalog mẫu · Amazon Reviews 2023 · 200 sản phẩm")
+        with brand_col:
+            st.markdown(
+                '<div class="nova-logo"><span class="nova-logo-mark">✦</span>'
+                '<span class="nova-logo-word">nova.<small>SMART COMMERCE</small></span></div>',
+                unsafe_allow_html=True,
+            )
+        if logged_in:
+            with search_col:
+                with st.container(key="search_shell"):
+                    with st.form("product_search_form", border=False):
+                        input_col, button_col = st.columns([4, 1], vertical_alignment="bottom")
+                        with input_col:
+                            st.text_input(
+                                "Search products",
+                                placeholder="Search products, brands, or describe what you need…",
+                                key="preferences",
+                                label_visibility="collapsed",
+                            )
+                        with button_col:
+                            st.form_submit_button(
+                                "Search",
+                                type="primary",
+                                icon=":material/arrow_forward:",
+                                width="stretch",
+                                on_click=submit_search,
+                            )
+            with favorite_col:
+                st.button(
+                    f"Favorites · {len(st.session_state['favorite_ids'])}",
+                    key="open_favorites",
+                    help="Favorites",
+                    icon=":material/favorite:",
+                    on_click=open_favorites,
+                    width="stretch",
+                )
+            with cart_col:
+                st.button(
+                    f"Cart · {len(st.session_state['cart_items'])}",
+                    key="open_cart",
+                    help="Shopping bag",
+                    icon=":material/shopping_bag:",
+                    on_click=open_cart,
+                    width="stretch",
+                )
+            with profile_col:
+                st.selectbox(
+                    "Demo profile",
+                    options=list(users_by_id),
+                    key="profile_switch",
+                    format_func=lambda user_id: f"{user_id}",
+                    on_change=lambda: change_user(users_by_id),
+                    label_visibility="collapsed",
+                )
+        else:
+            with search_col:
+                st.caption("Find products that fit what you are looking for.")
+            with favorite_col:
+                st.caption("Favorites")
+            with cart_col:
+                st.caption("Cart")
+            with profile_col:
+                st.caption("DEMO STORE")
 
+    if not logged_in:
+        return
+    category_counts: dict[str, int] = {}
+    for product in products:
+        category_counts[product.category] = category_counts.get(product.category, 0) + 1
+    top_categories = sorted(category_counts, key=category_counts.get, reverse=True)[:4]
+    with st.container(key="category_nav"):
+        nav_columns = st.columns(6, vertical_alignment="center")
+        with nav_columns[0]:
+            st.button(
+                "Home",
+                key="nav_home",
+                type="primary" if st.session_state["active_section"] == "Home" else "secondary",
+                on_click=select_home,
+                width="stretch",
+            )
+        for index, category in enumerate(top_categories, start=1):
+            with nav_columns[index]:
+                nav_slug = re.sub(r"[^a-z0-9]+", "_", category.casefold())
+                st.button(
+                    category,
+                    key=f"nav_{nav_slug}",
+                    on_click=select_category,
+                    args=(category,),
+                    width="stretch",
+                )
+        with nav_columns[5]:
+            st.badge("Smart recommendations", icon=":material/auto_awesome:", color="violet")
+
+
+def render_login(users_by_id: dict[str, User]) -> None:
+    left, right = st.columns([1.15, 0.85], gap="large", vertical_alignment="center")
+    with left:
+        st.badge("NOVA AI SHOPPING EXPERIENCE", icon=":material/auto_awesome:")
+        st.title("Shop for what\nyou love.")
+        st.write("Discover products that match your needs and personal style.")
+        st.image(HERO_IMAGE, alt="Product discovery illustration", width="stretch")
     with right:
         with st.container(border=True):
-            st.subheader("Vào bản demo", anchor=False)
-            st.caption("Chọn hồ sơ để xem trải nghiệm cá nhân hóa.")
+            st.caption("DEMO PROFILE")
+            st.header("Choose your profile", anchor=False)
+            st.write("Select a demo profile to start discovering products.")
             with st.form("demo_login_form", border=False):
-                selected_profile = st.selectbox(
-                    f"Hồ sơ demo · {len(users_by_id)} hồ sơ",
-                    options=list(users_by_id.keys()),
+                st.selectbox(
+                    f"Available profiles · {len(users_by_id)}",
+                    options=list(users_by_id),
                     format_func=lambda user_id: (
-                        f"{user_id} · {category_label(users_by_id[user_id].preferred_category)}"
+                        f"{user_id} · {users_by_id[user_id].preferred_category}"
                     ),
                     key="login_profile",
                 )
-                submitted = st.form_submit_button(
-                    "Khám phá sản phẩm",
+                st.form_submit_button(
+                    "Continue",
                     type="primary",
                     icon=":material/arrow_forward:",
                     width="stretch",
+                    on_click=login_user,
+                    args=(users_by_id,),
                 )
-            if submitted:
-                selected_user = users_by_id[selected_profile]
-                st.session_state["active_user"] = selected_profile
-                st.session_state["category_choice"] = selected_user.preferred_category
-                st.session_state["only_selected_category"] = False
-                st.session_state["seed_choice"] = ""
-                st.session_state["preferences"] = ""
-                st.session_state["has_submitted"] = False
-                st.rerun()
 
 
-# --------------------------------------------------------------------------- #
-# Thẻ sản phẩm
-# --------------------------------------------------------------------------- #
+def render_category_tiles(products: tuple[Product, ...]) -> None:
+    category_counts: dict[str, int] = {}
+    for product in products:
+        category_counts[product.category] = category_counts.get(product.category, 0) + 1
+    categories = sorted(category_counts, key=category_counts.get, reverse=True)
+    visible_categories = categories[:4]
+    category_icons = {
+        "hair care": "content_cut",
+        "skin care": "face",
+        "makeup": "brush",
+        "personal care": "spa",
+        "nail care": "palette",
+        "fragrance": "local_florist",
+    }
+    st.caption("START EXPLORING")
+    st.subheader("Shop by category", anchor=False)
+    columns = st.columns(4, gap="small")
+    for index, category in enumerate(visible_categories):
+        slug = re.sub(r"[^a-z0-9]+", "_", category.casefold()).strip("_")
+        with columns[index]:
+            with st.container(key=f"category_tile_{slug}"):
+                category_icon = category_icons.get(category.casefold(), "category")
+                st.markdown(f":material/{category_icon}:")
+                st.markdown(f"**{category}**")
+                st.caption(f"{category_counts[category]} products")
+                st.button(
+                    "Explore",
+                    key=f"category_{slug}",
+                    icon=":material/chevron_right:",
+                    width="stretch",
+                    on_click=select_category,
+                    args=(category,),
+                )
+    remaining = categories[4:]
+    if remaining:
+        with st.expander("View more categories"):
+            extra_columns = st.columns(len(remaining))
+            for index, category in enumerate(remaining):
+                with extra_columns[index]:
+                    st.button(
+                        f"{category} · {category_counts[category]}",
+                        key=f"extra_category_{index}",
+                        on_click=select_category,
+                        args=(category,),
+                        width="stretch",
+                    )
+
+
 def render_product_card(
+    product: Product,
     index: int,
-    recommendation: Recommendation,
-    preferred_category: str | None,
-    is_filtered: bool,
-    seed_product: Product | None,
-    query_tokens: set[str],
+    recommendation: Recommendation | None = None,
+    preferred_category: str | None = None,
+    search_terms: set[str] | None = None,
 ) -> None:
-    product = recommendation.product
-    with st.container(border=True):
-        badges = [f":primary-badge[#{index + 1}]"]
-        # Khi đã lọc cứng theo danh mục thì sản phẩm nào cũng khớp, không cần nhắc lại.
-        if (
-            not is_filtered
-            and preferred_category is not None
-            and product.category == preferred_category
-        ):
-            badges.append(":green-badge[:material/star: Danh mục ưu tiên]")
-        st.markdown(" ".join(badges))
-
-        st.markdown(f"#### {short(product.title, 90)}")
-        st.caption(
-            f"{category_label(product.category)} · {product.brand} · {format_price(product.price_vnd)} · "
-            f"★ {product.rating:.1f} ({product.review_count:,})"
-        )
-        if product.description:
-            st.write(short(product.description, 170))
-
-        st.markdown(f":material/lightbulb: {recommendation.explanation}")
-
-        tag_markup = render_tag_badges(product, seed_product, query_tokens)
-        if tag_markup:
-            st.markdown(tag_markup)
-
-        score_col, button_col = st.columns([1, 1], vertical_alignment="center")
-        with score_col:
-            st.caption(
-                f"Điểm **{recommendation.score:.3f}** · "
-                f"TF-IDF **{recommendation.similarity:.3f}**",
-                help=(
-                    "Điểm = độ tương đồng TF-IDF + điểm cộng danh mục (nếu có). "
-                    "TF-IDF trên văn bản ngắn thường nhỏ hơn 1."
-                ),
-            )
-        with button_col:
+    product_slug = re.sub(r"[^a-zA-Z0-9]+", "_", product.product_id)
+    with st.container(border=True, height="stretch", key=f"product_card_{product_slug}"):
+        image_source = getattr(product, "image_url", None) or PRODUCT_IMAGE_FALLBACK
+        st.image(image_source, alt=f"Product image: {product.title}", width="stretch")
+        favorite_col, badge_col = st.columns([1, 3], vertical_alignment="center")
+        with favorite_col:
+            is_favorite = product.product_id in st.session_state["favorite_ids"]
             st.button(
-                "Tìm tương tự",
-                key=f"use_seed_{product.product_id}",
+                "♥ Saved" if is_favorite else "♡ Save",
+                key=f"favorite_{product_slug}_{index}",
+                on_click=toggle_favorite,
+                args=(product.product_id,),
+                width="stretch",
+            )
+        with badge_col:
+            if recommendation is not None:
+                st.badge(f"Match {recommendation.score:.0%}", icon=":material/auto_awesome:")
+        badges = [f":violet-badge[#{index + 1}]"]
+        if preferred_category and product.category == preferred_category:
+            badges.append(":green-badge[Preferred category]")
+        st.markdown(" ".join(badges))
+        st.caption(f"{product.category} · {product.brand}")
+        st.subheader(shorten_text(product.title, 76), anchor=False)
+        st.markdown(f"**{format_price(product.price_vnd)}**")
+        st.caption(f"★ {product.rating:.1f} · {product.review_count:,} reviews")
+        if product.description:
+            st.write(shorten_text(product.description, 125))
+        if recommendation is not None:
+            st.info(
+                display_explanation(recommendation.explanation),
+                icon=":material/auto_awesome:",
+            )
+            st.caption(
+                f"Match score {recommendation.score:.3f} · TF-IDF {recommendation.similarity:.3f}",
+                help="Cosine TF-IDF scores are usually below 1.0; compare products within this result list.",
+            )
+        if search_terms:
+            tag_badges = []
+            for tag in product.tags[:5]:
+                matched = bool(search_terms.intersection(tokens(tag.replace("-", " "))))
+                tag_badges.append(
+                    f":green-badge[{tag.replace('-', ' ')}]"
+                    if matched
+                    else f":gray-badge[{tag.replace('-', ' ')}]"
+                )
+            if tag_badges:
+                st.markdown(" ".join(tag_badges))
+        cart_col, similar_col = st.columns(2)
+        with cart_col:
+            st.button(
+                "Add to bag",
+                key=f"add_to_cart_{product_slug}_{index}",
+                icon=":material/add_shopping_cart:",
+                width="stretch",
+                on_click=add_to_cart,
+                args=(product.product_id,),
+            )
+        with similar_col:
+            st.button(
+                "Find similar",
+                key=f"seed_{product_slug}_{index}",
                 icon=":material/auto_awesome:",
                 width="stretch",
-                on_click=select_seed_from_card,
+                on_click=select_seed,
                 args=(product.product_id,),
             )
 
 
-# --------------------------------------------------------------------------- #
-# Trang chính
-# --------------------------------------------------------------------------- #
+def render_home(products: tuple[Product, ...]) -> None:
+    with st.container(key="nova_hero"):
+        hero_copy, hero_art = st.columns([1.15, 0.85], gap="large", vertical_alignment="center")
+        with hero_copy:
+            st.caption("✦ NOVA AI SHOPPING EXPERIENCE")
+            st.title("Shop for what\nyou love.")
+            st.write(
+                "Discover products your way. NOVA helps you find options that fit your needs "
+                "through product descriptions and search."
+            )
+            st.button(
+                "Start exploring",
+                icon=":material/arrow_forward:",
+                on_click=lambda: st.session_state.update(active_section="Recommendations"),
+            )
+            st.caption("✓ Natural language search　　 ✓ Similar product recommendations")
+        with hero_art:
+            st.image(HERO_IMAGE, alt="Illustration of product discovery and recommendations", width="stretch")
+
+    render_category_tiles(products)
+
+    popular = sorted(products, key=lambda item: (item.rating, item.review_count), reverse=True)[:8]
+    st.caption("NOVA PICKS")
+    heading_col, link_col = st.columns([3, 1], vertical_alignment="bottom")
+    with heading_col:
+        st.subheader("Featured products", anchor=False)
+        st.caption("A few popular products from the catalog.")
+    with link_col:
+        st.button(
+            "View all",
+            key="view_all_catalog",
+            icon=":material/arrow_forward:",
+            on_click=lambda: st.session_state.update(active_section="Catalog"),
+            width="stretch",
+        )
+    columns = st.columns(4, gap="medium")
+    for index, product in enumerate(popular):
+        with columns[index % len(columns)]:
+            render_product_card(product, index)
+
+    with st.container(border=True, key="feature_band"):
+        feature, action = st.columns([3, 1], vertical_alignment="center")
+        with feature:
+            st.markdown("**Natural language product search**")
+            st.caption(
+                "Try “moisturizer for sensitive skin” or “shampoo for dry hair” to explore matching products."
+            )
+        with action:
+            st.button(
+                "Try a search",
+                key="start_search",
+                icon=":material/search:",
+                width="stretch",
+                on_click=lambda: st.session_state.update(active_section="Recommendations"),
+            )
+
+
+def render_filters(categories: list[str], current_user: User) -> tuple[str | None, bool, int, str]:
+    with st.sidebar:
+        st.markdown("## :material/tune: Filters")
+        st.caption(f"Browsing as {current_user.user_id}")
+        preferred = st.selectbox(
+            "Prioritize category",
+            options=[ANY_CATEGORY, *categories],
+            key="category_choice",
+            help="Products in this category receive a ranking boost; related products from other categories may still appear.",
+        )
+        st.toggle(
+            "Only show this category",
+            key="only_selected_category",
+            disabled=(preferred == ANY_CATEGORY),
+            help="When enabled, recommendations are restricted to the selected category.",
+        )
+        hard_filter = st.selectbox(
+            "Category filter",
+            options=[ANY_CATEGORY, *categories],
+            key="result_filter_category",
+            help="Choose a category to strictly filter the recommendation list.",
+        )
+        sort_mode = st.selectbox(
+            "Sort by",
+            options=["Best match", "Price: low to high", "Price: high to low", "Top rated"],
+            key="sort_mode",
+        )
+        count = st.selectbox(
+            "Recommendations",
+            options=[4, 6, 8, 10],
+            key="limit",
+        )
+        with st.expander("Model settings", icon=":material/settings:"):
+            st.selectbox(
+                "Model version",
+                options=list(MODEL_OPTIONS),
+                key="model_mode",
+                help="Compare the current model with the original baseline.",
+            )
+        preferred_category = None if preferred == ANY_CATEGORY else preferred
+        return preferred_category, st.session_state["only_selected_category"], count, sort_mode
+
+
+def sort_recommendations(
+    recommendations: list[Recommendation], sort_mode: str
+) -> list[Recommendation]:
+    if sort_mode == "Price: low to high":
+        return sorted(recommendations, key=lambda item: (item.product.price_vnd <= 0, item.product.price_vnd))
+    if sort_mode == "Price: high to low":
+        return sorted(recommendations, key=lambda item: item.product.price_vnd, reverse=True)
+    if sort_mode == "Top rated":
+        return sorted(recommendations, key=lambda item: (item.product.rating, item.product.review_count), reverse=True)
+    return recommendations
+
+
+def render_recommendations(
+    coordinator: CoordinatorAgent,
+    products: tuple[Product, ...],
+    current_user: User,
+) -> None:
+    categories = sorted({product.category for product in products})
+    preferred, only_preferred, count, sort_mode = render_filters(categories, current_user)
+    filter_category = st.session_state["result_filter_category"]
+    query = st.session_state["preferences"].strip()
+    seed_id = st.session_state["seed_choice"] or None
+
+    st.caption("Home  ›  Search results")
+    st.badge("NOVA AI DISCOVERY", icon=":material/auto_awesome:")
+    title_query = query or ("similar products" if seed_id else "your search")
+    st.title(f"Results for “{title_query}”")
+    st.caption("Products are ranked by content, tags, and your selected category preference.")
+
+    if not st.session_state["has_submitted"]:
+        st.info(
+            "Enter a search in the bar above or choose a category from the home page.",
+            title="Add a search to see recommendations",
+            icon=":material/search:",
+        )
+        return
+    if not query and not seed_id:
+        st.warning(
+            "Enter a search request or choose a starting product.",
+            title="Add a search to see recommendations",
+            icon=":material/info:",
+        )
+        return
+
+    selected_category = filter_category
+    strict = filter_category != ANY_CATEGORY
+    if not strict and only_preferred and preferred:
+        selected_category = preferred
+        strict = True
+    elif not strict:
+        selected_category = preferred or current_user.preferred_category
+
+    try:
+        with st.spinner("Finding products that match your search…"):
+            recommendations, metrics = coordinator.recommend(
+                seed_product_id=seed_id,
+                preferences=query,
+                preferred_category=selected_category,
+                limit=count,
+                only_preferred_category=strict,
+            )
+    except ValueError:
+        st.error(
+            "We couldn’t load recommendations. Check your search and try again.",
+            title="Search unavailable",
+            icon=":material/warning:",
+        )
+        if st.button("Try again", icon=":material/refresh:"):
+            st.rerun()
+        return
+
+    recommendations = sort_recommendations(recommendations, sort_mode)
+    filter_text = selected_category if strict else "All related categories"
+    info_col, count_col = st.columns([3, 1], vertical_alignment="center")
+    with info_col:
+        st.markdown(f"**{len(recommendations)} products found** · Category: {filter_text}")
+    with count_col:
+        st.caption(f"Sort: {sort_mode}")
+
+    if not recommendations:
+        st.info(
+            "Try another search or change the category filter.",
+            title="No products found",
+            icon=":material/search_off:",
+        )
+        return
+
+    search_terms = tokens(query)
+    columns = st.columns(4, gap="medium")
+    for index, recommendation in enumerate(recommendations):
+        with columns[index % len(columns)]:
+            render_product_card(
+                recommendation.product,
+                index,
+                recommendation=recommendation,
+                preferred_category=selected_category,
+                search_terms=search_terms,
+            )
+
+    with st.expander("Technical evaluation", icon=":material/analytics:"):
+        metric_columns = st.columns(3)
+        metric_columns[0].metric(
+            "Catalog coverage",
+            f"{metrics.catalog_coverage:.1%}",
+            border=True,
+            help="Share of catalog products included in this recommendation list.",
+        )
+        metric_columns[1].metric(
+            "Intra-list diversity",
+            f"{metrics.intra_list_diversity:.3f}",
+            border=True,
+            help="How different the recommended products are from each other. Closer to 1 means more variety.",
+        )
+        metric_columns[2].metric(
+            "Mean relevance",
+            f"{metrics.mean_relevance:.3f}",
+            border=True,
+            help="Average text similarity between your search and the recommended products.",
+        )
+
+
+def render_favorites(products: tuple[Product, ...]) -> None:
+    products_by_id = {product.product_id: product for product in products}
+    saved = [
+        products_by_id[item_id]
+        for item_id in st.session_state["favorite_ids"]
+        if item_id in products_by_id
+    ]
+    st.caption("Home  ›  Favorites")
+    st.title("Your favorites")
+    if not saved:
+        st.info("Save a product from its card to see it here.", title="Your favorites are empty")
+        return
+    columns = st.columns(4, gap="medium")
+    for index, product in enumerate(saved):
+        with columns[index % len(columns)]:
+            render_product_card(product, index)
+
+
+def render_cart(products: tuple[Product, ...]) -> None:
+    products_by_id = {product.product_id: product for product in products}
+    cart_products = [
+        products_by_id[item_id]
+        for item_id in st.session_state["cart_items"]
+        if item_id in products_by_id
+    ]
+    st.caption("Home  ›  Shopping bag")
+    st.title("Your shopping bag")
+    if not cart_products:
+        st.info("Add products from the catalog to see them here.", title="Your bag is empty")
+        return
+    total = sum(item.price_vnd for item in cart_products)
+    st.markdown(f"**{len(cart_products)} items** · Subtotal **{format_price(total)}**")
+    st.caption("This is a demo shopping bag; checkout is not connected.")
+    for index, product in enumerate(cart_products):
+        with st.container(border=True, key=f"cart_item_{index}_{product.product_id}"):
+            image_col, detail_col = st.columns([1, 4], vertical_alignment="center")
+            with image_col:
+                st.image(
+                    getattr(product, "image_url", None) or PRODUCT_IMAGE_FALLBACK,
+                    alt=f"Product image: {product.title}",
+                    width=120,
+                )
+            with detail_col:
+                st.markdown(f"**{product.title}**")
+                st.caption(f"{product.category} · {product.brand} · {format_price(product.price_vnd)}")
+
+
+def render_catalog(products: tuple[Product, ...]) -> None:
+    st.caption("Home  ›  Catalog")
+    st.title("All products")
+    st.caption(f"Browse all {len(products)} products in the catalog.")
+    rows = [
+        {
+            "Product ID": product.product_id,
+            "Product": product.title,
+            "Category": product.category,
+            "Brand": product.brand,
+            "Price": format_price(product.price_vnd),
+            "Rating": f"★ {product.rating:.1f} ({product.review_count:,})",
+            "Tags": ", ".join(product.tags),
+        }
+        for product in products
+    ]
+    st.dataframe(rows, hide_index=True, width="stretch", alt="Catalog of demo products")
+
+
+def render_footer() -> None:
+    st.space("large")
+    with st.container(key="store_footer"):
+        left, right = st.columns([3, 1])
+        with left:
+            st.caption("nova. · Product recommendation demo · Catalog data remains in English")
+        with right:
+            st.caption("SMART COMMERCE")
+
+
 st.set_page_config(
-    page_title="Beauty Finder | MiniDemo",
+    page_title="NOVA | Smart product discovery",
     page_icon=":material/shopping_bag:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 users = get_users()
 users_by_id = {user.user_id: user for user in users}
+products = get_catalog()
 init_session_state(users[0].user_id)
+logged_in = st.session_state["active_user"] in users_by_id
+inject_storefront_styles()
+render_header(users_by_id, logged_in, products)
 
-if st.session_state["active_user"] not in users_by_id:
-    render_login_page(users_by_id)
+if not logged_in:
+    render_login(users_by_id)
     st.stop()
 
-products = get_catalog()
-products_by_id = {product.product_id: product for product in products}
-category_options = [NO_CATEGORY] + sorted({p.category for p in products})
 current_user = users_by_id[st.session_state["active_user"]]
-user_interactions = [
-    item for item in get_interactions() if item.user_id == current_user.user_id
-]
+if st.session_state["active_section"] == "Home":
+    render_home(products)
+elif st.session_state["active_section"] == "Recommendations":
+    coordinator = get_coordinator(MODEL_OPTIONS[st.session_state["model_mode"]])
+    render_recommendations(coordinator, products, current_user)
+elif st.session_state["active_section"] == "Favorites":
+    render_favorites(products)
+elif st.session_state["active_section"] == "Cart":
+    render_cart(products)
+else:
+    render_catalog(products)
 
-# ----- Sidebar -------------------------------------------------------------- #
-with st.sidebar:
-    st.markdown("### :material/auto_awesome: Beauty Finder")
-    with st.container(border=True):
-        st.markdown(f"**{current_user.user_id}**")
-        st.caption(
-            f"Danh mục quan tâm: {category_label(current_user.preferred_category)} · "
-            f"★{current_user.avg_rating:.1f} · "
-            f"{current_user.interaction_count} tương tác"
-        )
-        st.button(
-            "Đăng xuất",
-            icon=":material/logout:",
-            width="stretch",
-            key="logout_btn",
-            on_click=logout_demo,
-        )
-
-    st.header("Bộ lọc")
-    category_choice = st.selectbox(
-        "Danh mục",
-        options=category_options,
-        format_func=category_label,
-        key="category_choice",
-    )
-    if category_choice == NO_CATEGORY and st.session_state["only_selected_category"]:
-        st.session_state["only_selected_category"] = False
-    only_selected_category = st.toggle(
-        "Chỉ hiện đúng danh mục này",
-        key="only_selected_category",
-        disabled=(category_choice == NO_CATEGORY),
-        help=(
-            "Tắt: sản phẩm thuộc danh mục đã chọn được xếp cao hơn (+0.12 điểm) "
-            "nhưng danh mục khác vẫn có thể xuất hiện. Bật: chỉ lấy đúng danh mục."
-        ),
-    )
-    limit = st.slider("Số gợi ý", min_value=1, max_value=10, key="limit")
-
-    with st.expander("Nâng cao", icon=":material/tune:"):
-        model_mode = st.selectbox(
-            "Phiên bản mô hình",
-            options=list(MODEL_OPTIONS.keys()),
-            key="model_mode",
-            help="So sánh mô hình mới với bản baseline gốc.",
-        )
-
-    st.button(
-        "Đặt lại",
-        icon=":material/restart_alt:",
-        width="stretch",
-        key="reset_btn",
-        on_click=reset_filters,
-    )
-
-coordinator = get_coordinator(MODEL_OPTIONS[model_mode])
-
-# ----- Tiêu đề & ô tìm kiếm ------------------------------------------------- #
-st.badge("GỢI Ý CÁ NHÂN", icon=":material/auto_awesome:", color="orange")
-st.title("Tìm món chăm sóc hợp với bạn")
-st.caption(
-    f"Xin chào {current_user.user_id}. Tìm theo sản phẩm bạn quan tâm hoặc mô tả nhu cầu bằng từ khóa."
-)
-
-with st.container(border=True):
-    st.subheader("Bắt đầu tìm kiếm", anchor=False)
-    st.caption("Bạn có thể chọn sản phẩm, nhập từ khóa hoặc kết hợp cả hai.")
-    with st.form("product_search_form", border=False):
-        seed_col, query_col = st.columns([1, 1], gap="medium")
-        with seed_col:
-            seed_choice = st.selectbox(
-                "Sản phẩm bạn quan tâm",
-                options=[""] + [product.product_id for product in products],
-                format_func=lambda product_id: (
-                    "— Không chọn —"
-                    if not product_id
-                    else f"{short(products_by_id[product_id].title, 54)} · {product_id}"
-                ),
-                key="seed_choice",
-            )
-        with query_col:
-            preferences = st.text_input(
-                "Từ khóa",
-                placeholder="Ví dụ: moisturizing cream, dry hair shampoo",
-                help="Catalog hiện chủ yếu bằng tiếng Anh; từ khóa tiếng Anh thường khớp tốt hơn.",
-                key="preferences",
-            )
-        st.form_submit_button(
-            "Tìm sản phẩm phù hợp",
-            type="primary",
-            icon=":material/search:",
-            width="stretch",
-            on_click=mark_submitted,
-        )
-
-# ----- Lịch sử người dùng --------------------------------------------------- #
-if user_interactions:
-    with st.expander(
-        f"Sản phẩm {current_user.user_id} từng đánh giá ({len(user_interactions)})",
-        icon=":material/history:",
-    ):
-        st.caption("Chọn một sản phẩm trong lịch sử để dùng làm điểm bắt đầu tìm kiếm.")
-        with st.container(height=300, border=False):
-            for idx, interaction in enumerate(user_interactions):
-                bought_product = products_by_id.get(interaction.product_id)
-                if bought_product is None:
-                    continue
-                info_col, action_col = st.columns([4, 1.3], vertical_alignment="center")
-                with info_col:
-                    st.markdown(f"**{short(bought_product.title, 80)}**")
-                    review_note = (
-                        f" · *“{short(interaction.review_title, 40)}”*"
-                        if interaction.review_title
-                        else ""
-                    )
-                    st.caption(
-                        f"{category_label(bought_product.category)} · ★ {interaction.rating:.1f} · "
-                        f"{interaction.timestamp}{review_note}"
-                    )
-                with action_col:
-                    st.button(
-                        "Dùng làm gốc",
-                        key=f"history_seed_{interaction.product_id}_{idx}",
-                        icon=":material/auto_awesome:",
-                        width="stretch",
-                        on_click=select_seed_from_card,
-                        args=(interaction.product_id,),
-                    )
-
-# ----- Chạy gợi ý ----------------------------------------------------------- #
-selected_seed = products_by_id.get(seed_choice) if seed_choice else None
-preferred_category = None if category_choice == NO_CATEGORY else category_choice
-
-outcome: tuple[list[Recommendation], EvaluationMetrics, bool] | None = None
-problem: tuple[str, str, str] | None = None  # (loại, tiêu đề, nội dung)
-
-if st.session_state["has_submitted"]:
-    if not seed_choice and not preferences.strip():
-        problem = (
-            "warning",
-            "Thiếu thông tin đầu vào",
-            "Hãy chọn một sản phẩm hoặc nhập từ khóa.",
-        )
-    else:
-        try:
-            outcome = run_recommendation(
-                coordinator=coordinator,
-                seed_product_id=seed_choice or None,
-                preferences=preferences,
-                preferred_category=preferred_category,
-                limit=limit,
-                only_selected_category=only_selected_category,
-            )
-        except ValueError as error:
-            problem = ("error", "Yêu cầu không hợp lệ", str(error))
-
-tab_results, tab_metrics, tab_catalog = st.tabs(
-    [
-        ":material/recommend: Kết quả",
-        ":material/analytics: Đánh giá mô hình",
-        f":material/inventory_2: Catalog ({len(products)})",
-    ]
-)
-
-# ----- Tab kết quả ---------------------------------------------------------- #
-with tab_results:
-    if problem is not None:
-        kind, title, message = problem
-        if kind == "warning":
-            st.warning(message, title=title, icon=":material/warning:")
-        else:
-            st.error(message, title=title, icon=":material/error:")
-    elif outcome is None:
-        st.info(
-            "Chọn sản phẩm hoặc nhập từ khóa ở trên, rồi bấm **Tìm**.",
-            title="Sẵn sàng gợi ý",
-            icon=":material/tips_and_updates:",
-        )
-    else:
-        recommendations, metrics, is_filtered = outcome
-
-        context_parts = []
-        if selected_seed is not None:
-            context_parts.append(f"Dựa trên **{short(selected_seed.title, 60)}**")
-        if preferences.strip():
-            context_parts.append(f"Từ khóa **{preferences.strip()}**")
-        if preferred_category is not None:
-            verb = "Chỉ lấy" if is_filtered else "Ưu tiên"
-            context_parts.append(f"{verb} **{category_label(preferred_category)}**")
-        st.caption(" · ".join(context_parts))
-
-        if not recommendations:
-            st.info(
-                "Thử bỏ lọc danh mục hoặc đổi từ khóa.",
-                title="Không có sản phẩm phù hợp",
-                icon=":material/search_off:",
-            )
-        else:
-            query_tokens = set(normalize_vietnamese(preferences).split())
-            columns = st.columns(2, gap="medium")
-            for index, recommendation in enumerate(recommendations):
-                with columns[index % 2]:
-                    render_product_card(
-                        index,
-                        recommendation,
-                        preferred_category,
-                        is_filtered,
-                        selected_seed,
-                        query_tokens,
-                    )
-
-# ----- Tab đánh giá mô hình ------------------------------------------------- #
-with tab_metrics:
-    if outcome is None:
-        st.info(
-            "Chạy một lượt gợi ý để xem các chỉ số.",
-            title="Chưa có dữ liệu đánh giá",
-            icon=":material/analytics:",
-        )
-    else:
-        recommendations, metrics, is_filtered = outcome
-        metric_columns = st.columns(3)
-        metric_columns[0].metric(
-            "Độ phủ catalog",
-            f"{metrics.catalog_coverage:.1%}",
-            border=True,
-            height="stretch",
-            help="Tỷ lệ sản phẩm trong toàn bộ catalog xuất hiện trong danh sách gợi ý.",
-        )
-        metric_columns[1].metric(
-            "Độ đa dạng",
-            f"{metrics.intra_list_diversity:.3f}",
-            border=True,
-            height="stretch",
-            help=(
-                "1 trừ cosine similarity trung bình giữa các cặp sản phẩm được gợi ý. "
-                "Càng gần 1 thì danh sách càng đa dạng."
-            ),
-        )
-        metric_columns[2].metric(
-            "Độ liên quan TB",
-            f"{metrics.mean_relevance:.3f}",
-            border=True,
-            height="stretch",
-            help=(
-                "Cosine similarity trung bình giữa truy vấn và các sản phẩm được gợi ý. "
-                "Với TF-IDF trên văn bản ngắn, 0.15–0.40 là mức bình thường."
-            ),
-        )
-        scope = f"Top-{len(recommendations)}"
-        if is_filtered:
-            scope += f" trong danh mục {category_label(preferred_category)}"
-        st.caption(f"Tính trên {scope}.")
-
-    config = coordinator.config
-    config_rows = [
-        {"Tham số": "Tên cấu hình", "Giá trị": config.name},
-        {
-            "Tham số": "Chuẩn hóa văn bản",
-            "Giá trị": "Bật" if config.normalize_vietnamese else "Tắt",
-        },
-        {
-            "Tham số": "Sublinear TF",
-            "Giá trị": "Bật" if config.sublinear_tf else "Tắt",
-        },
-        {
-            "Tham số": "Stop-words",
-            "Giá trị": "English" if config.stop_words == "english" else "Tắt",
-        },
-        {
-            "Tham số": "Trọng số trường",
-            "Giá trị": (
-                "Đồng đều"
-                if config.field_weights is None
-                else ", ".join(
-                    f"{field}={weight}" for field, weight in config.field_weights.items()
-                )
-            ),
-        },
-        {
-            "Tham số": "Công thức xếp hạng",
-            "Giá trị": (
-                f"{config.similarity_weight:.2f} × similarity + "
-                f"{config.category_bonus:.2f} (nếu khớp danh mục)"
-            ),
-        },
-    ]
-    with st.expander("Cấu hình mô hình đang chạy", icon=":material/settings:"):
-        st.table(
-            config_rows,
-            alt="Bảng tham số cấu hình mô hình gợi ý đang kích hoạt",
-        )
-
-# ----- Tab catalog ---------------------------------------------------------- #
-with tab_catalog:
-    st.dataframe(
-        build_catalog_rows(products),
-        hide_index=True,
-        alt=f"Bảng danh sách {len(products)} sản phẩm trong catalog",
-    )
+render_footer()
