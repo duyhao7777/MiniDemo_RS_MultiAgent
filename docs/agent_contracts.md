@@ -11,6 +11,8 @@
 | `User` | `user_id, source_user_id, interaction_count, avg_rating, preferred_category` | Đọc từ `data/users.csv` qua `load_users()` |
 | `UserInteraction` | `user_id, product_id, rating, verified_purchase, timestamp, review_title` | Đọc từ `data/user_interactions.csv` qua `load_interactions()` |
 | `UserProfile` | `query_text, seed_product_id, preferred_category` | Do `ProfileAgent` tạo ra |
+| `StructuredQuery` | `keywords, category, product_type, constraints, seed_product_id` | Output parser Hoàng → input Coordinator; thiếu thì `None`/rỗng, không bịa |
+| `PriceConstraints` | `min_price, max_price` | VND integer khớp `Product.price_vnd`; `None` = không chặn |
 | `Candidate` | `product, similarity (cosine 0..1)` | Do `CatalogAgent` tạo, đã loại seed |
 | `RankedProduct` | `candidate, score` | Do `RankingAgent` tạo theo `RecommenderConfig`; mặc định là `min(1, similarity*0.88 + bonus)` với bonus `0.12` khi khớp `preferred_category` |
 | `Recommendation` | `product, score, similarity, explanation` | Trả về UI |
@@ -52,6 +54,26 @@
 - `recommend_with_trace(...)`: như `recommend()` + `RecommendTrace`. Dùng để vẽ sơ đồ, đo latency ablation.
 - `categories` property: list danh mục để UI validate.
 
+### CoordinatorAgent.recommend_for_user(user_id, query, interactions=None, limit=5, only_in_category=False) -> (recommendations, metrics, trace)
+- Vào: `user_id: str`, `query: StructuredQuery`, `interactions: list[UserInteraction] | None`, `limit`, cờ lọc cứng.
+- Ra: **3-tuple** `(list[Recommendation], EvaluationMetrics, RecommendTrace)`; khác `recommend()` chỉ 2-tuple.
+- Luồng: validate → lọc interaction **đúng user + rating >= `POSITIVE_RATING_THRESHOLD`** → build profile (history + keywords + seed) → retrieval TF-IDF → loại sản phẩm user đã tương tác → hard filter giá/`product_type` → ranking → `explain_en()` → metrics.
+- Fallback: không có positive history → `trace.extra["history_fallback"] = True`, profile chỉ từ keywords/seed.
+- Không raise cho category lạ: ghi `trace.extra["unknown_category"]`; bonus = 0.
+- `trace.extra` hiện có: `user_id`, `positive_count`, `history_fallback`, `unknown_category`, `price_filtered`, `product_type_filtered`, `empty_candidates`.
+- Lỗi: `limit < 1`; `seed_product_id` lạ; không có history/keywords/seed.
+
+### ProfileAgent.build_profile_for_user(query, seed, history_text="") -> UserProfile
+- Ghép `history_text + query.keywords`, rồi thêm `seed.searchable_text` nếu chưa có.
+- TODO: thứ tự/trọng số history vs keywords vs seed chưa chốt (đang cộng chuỗi đều).
+- Lỗi: `ValueError` nếu cả ba rỗng.
+
+### ExplanationAgent.explain_en(candidate, seed, profile=None, query_text="") -> str
+- Bản tiếng Anh của `explain()`; lý do theo thứ tự: cùng category → đúng category ưu tiên → cùng brand → tag chung → keyword khớp → fallback similarity.
+- `ExplanationAgent(config)` dùng đúng `RecommenderConfig.stop_words` của pipeline (Coordinator truyền config vào), nên không cite từ mà TF-IDF đã loại.
+- Chỉ cite `query.keywords`, không cite history/seed; TODO chốt với parser/UI.
+- `app.py` hiện vẫn gọi `explain()` tiếng Việt; chuyển sang `explain_en()` là việc tích hợp UI.
+
 ## 3. Luồng phối hợp (đồng bộ, không broker)
 
 ```text
@@ -66,6 +88,20 @@ UI -> Coordinator._normalize_inputs + validate
 
 Lỗi `ValueError` fail-fast về UI. `candidates=[]` -> `([], zeros, extra={"empty_candidates": True})`.
 
+Luồng per-user (mục tiêu của quyết định 5 trong README):
+
+```text
+UI {user_id, message, top_k} -> parser -> StructuredQuery
+    -> Coordinator.recommend_for_user(user_id, query)
+    -> history filter (chỉ user này, rating >= ngưỡng)
+    -> Profile.build_profile_for_user(history + keywords + seed)
+    -> Catalog.retrieve + hard filter (category/giá/product_type)
+    -> Ranking.rank + [:limit]
+    -> Explanation.explain_en từng item
+    -> Evaluation.evaluate
+    -> (recommendations, metrics, trace) -> UI
+```
+
 ## 4. So sánh pipeline agent vs baseline đơn khối
 
 Xem `experiments/run_coordination_ablation.py`:
@@ -76,3 +112,15 @@ Xem `experiments/run_coordination_ablation.py`:
 - Chạy trên cùng catalog + cùng query mẫu, so thứ tự top-K, NDCG proxy (dùng similarity làm gain), latency.
 
 Kết luận kỳ vọng: pipeline và monolith-có-bonus cho **cùng thứ tự** (chứng minh tách agent không đổi kết quả), monolith-no-bonus lệch khi có `preferred_category`. Tách agent được lợi về trace/test/explanation chứ không tăng điểm ranking.
+
+## 5. TODO hợp đồng cần chốt (review phần Cường)
+
+| Owner | Cần chốt | Ảnh hưởng |
+|---|---|---|
+| Hảo | Duyệt `StructuredQuery` + `PriceConstraints` là contract parser→Coordinator; chốt return 3-tuple của `recommend_for_user`; chốt chính sách loại item đã tương tác (tất cả vs chỉ positive); category lạ flag-only; giá 0 pass filter; thứ tự/trọng số history-keywords-seed | Chặn Hoàng code parser, Hiệu nối UI, Huy viết test tích hợp |
+| Hoàng | Tên/kiểu field parser trả về (`keywords` là string, `category` đúng label catalog, `seed_product_id` là ID hợp lệ); đơn vị `min_price`/`max_price` là VND khớp `Product.price_vnd`; cách báo "không hiểu câu hỏi" (chưa có field status/confidence) | Nếu lệch, query hợp lệ có thể thành rỗng hoặc lọc sai |
+| Dũng | Hàm `load_interactions_for_user(user_id)` từ SQLite thay cho truyền `list` tay; cột `product_type` riêng; khóa ngoại để interaction không trỏ sản phẩm thiếu | Bỏ hard-code CSV trong Coordinator/test; thay heuristic substring |
+| Hiệu | UI gọi `recommend_for_user` (3-tuple) thay `recommend`; hiển thị `explain_en()`; trạng thái 0 kết quả sau lọc cứng; copy lỗi `ValueError` | Nối chat + login `user_id` vào Coordinator |
+| Huy | Ngưỡng `rating >= 4.0`; fallback; recency + dedupe interaction; có yêu cầu `verified_purchase`; test no-leak trực tiếp trên profile; coverage denominator sau khi loại item | Chốt hành vi cá nhân hóa trước demo |
+
+> Các TODO trong code dùng đúng owner tương ứng: `TODO(Hao)`, `TODO(Hoang)`, `TODO(Dung)`, `TODO(Hieu)`, `TODO(Huy)`. `grep -rn "TODO(" agents tests` để xem toàn bộ.

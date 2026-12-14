@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from agents import CoordinatorAgent, load_catalog
+from agents import CoordinatorAgent, Product, RecommenderConfig, load_catalog
 from agents.catalog_agent import Candidate
 from agents.explanation_agent import ExplanationAgent
 
@@ -57,3 +57,27 @@ def test_explanations_used_in_pipeline_are_vietnamese():
     coordinator = CoordinatorAgent(make_products())
     recs, _ = coordinator.recommend(seed_product_id="P001", limit=3)
     assert all(r.explanation and r.explanation.endswith(".") for r in recs)
+
+
+def test_explain_en_stop_words_follow_model_config():
+    product = Product(
+        product_id="X1",
+        title="Daily cream",
+        category="Skin Care",
+        brand="Demo",
+        description="should use daily",
+        tags=(),
+        price_vnd=100,
+    )
+    candidate = Candidate(product=product, similarity=0.1)
+
+    # DEFAULT_CONFIG uses stop_words="english": the vectorizer drops "should",
+    # so the explanation must not claim it as a matched keyword.
+    with_stop_words = ExplanationAgent()
+    text = with_stop_words.explain_en(candidate, seed=None, query_text="should")
+    assert "Matched keywords" not in text
+
+    # Without stop words the same term is a real match in the vectorizer.
+    without_stop_words = ExplanationAgent(RecommenderConfig(stop_words=None))
+    text = without_stop_words.explain_en(candidate, seed=None, query_text="should")
+    assert "Matched keywords: should" in text
