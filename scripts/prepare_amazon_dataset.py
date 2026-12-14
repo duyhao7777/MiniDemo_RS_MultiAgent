@@ -76,6 +76,21 @@ def _is_clean_beauty_item(title: str, description: str) -> bool:
     return True
 
 
+def _extract_image_url(images: object) -> str:
+    if not isinstance(images, list):
+        return ""
+    ordered = sorted(
+        (item for item in images if isinstance(item, dict)),
+        key=lambda item: 0 if str(item.get("variant") or "").upper() == "MAIN" else 1,
+    )
+    for item in ordered:
+        for key in ("large", "hi_res", "thumb"):
+            url = str(item.get(key) or "").strip()
+            if url.startswith(("https://", "http://")):
+                return url
+    return ""
+
+
 def _extract_tags(category: str, brand: str, title: str, features: list[str]) -> str:
     tags: list[str] = [_slugify(category)]
     brand_slug = _slugify(brand)
@@ -192,6 +207,7 @@ def build_amazon_dataset(root: Path) -> None:
                 "price_vnd": price_vnd,
                 "rating": rating,
                 "review_count": review_count,
+                "image_url": _extract_image_url(meta.get("images")),
             }
         )
 
@@ -266,6 +282,7 @@ def build_amazon_dataset(root: Path) -> None:
                 "price_vnd",
                 "rating",
                 "review_count",
+                "image_url",
             ],
         )
         writer.writeheader()
