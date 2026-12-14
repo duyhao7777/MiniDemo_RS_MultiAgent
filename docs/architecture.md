@@ -13,7 +13,7 @@
 |---|---|---|---|
 | Coordinator | Kiểm tra/chuẩn hóa request, điều phối pipeline và tổng hợp | ID seed, sở thích, danh mục, K, lọc cứng | Recommendations + metrics |
 | Profile | Ghép nội dung sản phẩm seed với từ khóa người dùng | Product seed / free text | UserProfile |
-| Catalog | Chuẩn hóa văn bản (`đ` → `d`, bỏ dấu); TF-IDF (1–2 gram, sublinear TF, English stop-words ở `DEFAULT_CONFIG`, hoặc theo trường) + cosine similarity | UserProfile, `category_filter` | Candidate + similarity |
+| Catalog | TF-IDF trên văn bản tiếng Anh (không chuẩn hóa tiếng Việt); (1–2 gram, sublinear TF, English stop-words ở `DEFAULT_CONFIG`, hoặc theo trường) + cosine similarity | UserProfile, `category_filter` | Candidate + similarity |
 | Ranking | Điểm = similarity × 0.88, cộng 0.12 nếu khớp danh mục ưu tiên (cấu hình được) | Candidate | Điểm xếp hạng |
 | Explanation | Tạo lý do dựa trên danh mục/tag chung, fallback cosine | Candidate + seed | Giải thích ngắn |
 | Evaluation | Tính coverage, diversity nội tại, relevance trung bình | Danh sách xếp hạng + catalog | Ba metric mô tả |

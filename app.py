@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 from textwrap import shorten
 
@@ -11,8 +12,8 @@ from agents import (
     DEFAULT_CONFIG,
     CoordinatorAgent,
     Product,
+    QueryParser,
     Recommendation,
-    StructuredQuery,
     User,
     get_user_interactions,
     load_catalog,
@@ -46,6 +47,11 @@ def get_users() -> tuple[User, ...]:
 def get_coordinator(use_baseline: bool) -> CoordinatorAgent:
     config = BASELINE_CONFIG if use_baseline else DEFAULT_CONFIG
     return CoordinatorAgent(list(get_catalog()), config=config)
+
+
+@st.cache_resource
+def get_query_parser() -> QueryParser:
+    return QueryParser(list(get_catalog()))
 
 
 def shorten_text(text: str, width: int) -> str:
@@ -235,17 +241,28 @@ def run_recommendation(
     only_selected_category: bool,
     result_filter_category: str,
 ) -> tuple[list[Recommendation], EvaluationMetrics, bool, dict]:
-    hard_category = result_filter_category != ANY_CATEGORY
-    category = result_filter_category if hard_category else preferred_category
-    strict_filter = hard_category or (only_selected_category and category is not None)
-
-    # Hoang's natural-language parser is not part of the merged source yet.
-    # Until it is available, pass the search text through as query keywords.
-    query = StructuredQuery(
-        keywords=preferences.strip(),
-        category=category,
+    parse_result = get_query_parser().parse(
+        preferences,
         seed_product_id=seed_product_id,
     )
+    if not parse_result.understood:
+        if parse_result.reason == "unsupported_language":
+            message = "Please search in English; this demo currently supports English queries."
+        elif parse_result.reason == "no_product_terms":
+            message = "I couldn’t identify a product or catalog term. Try naming a product, category, or feature."
+        else:
+            message = "Enter a search request or choose a starting product."
+        raise ValueError(message)
+
+    hard_category = result_filter_category != ANY_CATEGORY
+    if hard_category:
+        category = result_filter_category
+    elif only_selected_category and preferred_category is not None:
+        category = preferred_category
+    else:
+        category = parse_result.query.category or preferred_category
+    strict_filter = hard_category or (only_selected_category and category is not None)
+    query = replace(parse_result.query, category=category)
     interactions = get_user_interactions(user_id)
     recommendations, metrics, trace = coordinator.recommend_for_user(
         user_id=user_id,
@@ -254,7 +271,12 @@ def run_recommendation(
         limit=limit,
         only_in_category=strict_filter,
     )
-    return recommendations, metrics, strict_filter, trace.extra
+    trace_extra = {
+        **trace.extra,
+        "parser_status": parse_result.status,
+        "parser_warnings": list(parse_result.warnings),
+    }
+    return recommendations, metrics, strict_filter, trace_extra
 
 
 def render_top_strip() -> None:
@@ -701,15 +723,37 @@ def render_recommendations(
                 only_selected_category=only_preferred,
                 result_filter_category=filter_category,
             )
-    except ValueError:
+    except ValueError as error:
         st.error(
-            "We couldn’t load recommendations. Check your search and try again.",
+            str(error),
             title="Search unavailable",
             icon=":material/warning:",
         )
         if st.button("Try again", icon=":material/refresh:"):
             st.rerun()
         return
+
+    parser_warning_text = {
+        "assumed_currency_usd": "An unmarked price was interpreted as USD.",
+        "assumed_currency_vnd": "An unmarked price was interpreted as VND.",
+        "unknown_terms": "Some words were not found in the catalog; recognized terms were used.",
+        "swapped_price_bounds": "The price bounds appeared reversed, so they were reordered.",
+        "conflicting_price_bounds": "The price limits conflict; please revise your budget.",
+        "vague_price_ignored": "A vague price description was ignored; try a specific amount.",
+        "multiple_product_types": "Multiple product types were mentioned; the closest catalog match was used.",
+        "product_type_not_in_catalog": "The requested product type is not present in this catalog.",
+        "multiple_categories": "Multiple categories were mentioned; the closest catalog match was used.",
+        "category_conflicts_with_product_type": "The product type and category differ; the product type category was used.",
+        "unknown_seed_product_id": "An unknown product ID was ignored.",
+        "ignored_product_id_in_message": "The selected product took precedence over an ID in the message.",
+        "multiple_product_ids": "Multiple product IDs were found; the first valid one was used.",
+    }
+    parser_warnings = [
+        parser_warning_text.get(warning, warning.replace("_", " "))
+        for warning in trace_extra.get("parser_warnings", [])
+    ]
+    if parser_warnings:
+        st.caption("Search interpretation: " + " ".join(parser_warnings))
 
     positive_count = trace_extra.get("positive_count", 0)
     if trace_extra.get("history_fallback"):

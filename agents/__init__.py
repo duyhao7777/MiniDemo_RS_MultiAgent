@@ -15,8 +15,9 @@ from .database import (
     load_users_from_db,
 )
 from .model_config import BASELINE_CONFIG, DEFAULT_CONFIG, RecommenderConfig
+from .query_parser import ParseResult, QueryParser
 from .structured_query import PriceConstraints, StructuredQuery
-from .text_processing import normalize_vietnamese
+from .text_processing import normalize_vietnamese, tokenize
 from .user_history import POSITIVE_RATING_THRESHOLD, positive_interactions_for_user
 
 __all__ = [
@@ -24,8 +25,10 @@ __all__ = [
     "DEFAULT_CONFIG",
     "DEFAULT_DB_PATH",
     "CoordinatorAgent",
+    "ParseResult",
     "PriceConstraints",
     "Product",
+    "QueryParser",
     "Recommendation",
     "RecommenderConfig",
     "StructuredQuery",
@@ -44,4 +47,5 @@ __all__ = [
     "normalize_vietnamese",
     "POSITIVE_RATING_THRESHOLD",
     "positive_interactions_for_user",
+    "tokenize",
 ]

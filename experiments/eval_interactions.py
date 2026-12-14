@@ -100,7 +100,6 @@ def main() -> None:
         replace(
             BASELINE_CONFIG,
             name="fields-weighted (tuned)",
-            normalize_vietnamese=True,
             field_weights={"title": 3.0, "category": 1.0, "brand": 0.0, "description": 2.0, "tags": 1.0},
         ),
     ]

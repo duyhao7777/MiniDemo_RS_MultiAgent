@@ -3,7 +3,8 @@
 Chạy:  python -m experiments.run_experiments [--k 5] [--no-write]
 
 Quy trình:
-1. Đánh giá các biến thể cố định (baseline, chuẩn hóa tiếng Việt, sublinear TF, ...).
+1. Đánh giá các biến thể cố định (baseline, unigram, sublinear TF, stop-words, ...).
+   Không còn biến thể chuẩn hóa tiếng Việt: demo chỉ nhận truy vấn tiếng Anh.
 2. Grid search trọng số trường (title/category/brand/description/tags) CHỈ trên split dev.
 3. Báo cáo mọi biến thể trên dev và test; cấu hình tốt nhất được chọn theo NDCG@K dev.
 Kết quả ghi vào experiments/results.md và experiments/results.json.
@@ -79,7 +80,6 @@ def grid_search(
     products,
     dev_queries: list[dict],
     k: int,
-    normalize: bool,
     stop_words: str | None = None,
 ) -> RecommenderConfig:
     best_config, best_key = None, None
@@ -87,7 +87,6 @@ def grid_search(
     for values in itertools.product(*(GRID[name] for name in names)):
         config = RecommenderConfig(
             name="grid",
-            normalize_vietnamese=normalize,
             field_weights=dict(zip(names, values)),
             stop_words=stop_words,
         )
@@ -101,26 +100,23 @@ def grid_search(
 
 def build_variants(products, queries: list[dict], k: int) -> list[RecommenderConfig]:
     dev_queries = [query for query in queries if query["split"] == "dev"]
-    vi = replace(BASELINE_CONFIG, name="V1 vi-norm", normalize_vietnamese=True)
-    sublinear_en = replace(
-        vi,
-        name="V4 vi-norm + sublinear-tf + english stop-words",
-        sublinear_tf=True,
-        stop_words="english",
-    )
-    tuned_no_norm = grid_search(products, dev_queries, k, normalize=False)
-    tuned = grid_search(products, dev_queries, k, normalize=True)
-    tuned_en = grid_search(products, dev_queries, k, normalize=True, stop_words="english")
+    baseline = replace(BASELINE_CONFIG, name="V0 baseline")
+    tuned = grid_search(products, dev_queries, k)
+    tuned_en = grid_search(products, dev_queries, k, stop_words="english")
     return [
-        replace(BASELINE_CONFIG, name="V0 baseline"),
-        vi,
-        replace(vi, name="V2 vi-norm + unigram", ngram_range=(1, 1)),
-        replace(vi, name="V3 vi-norm + sublinear-tf", sublinear_tf=True),
-        sublinear_en,
-        replace(vi, name="V5 vi-norm + fields (equal)", field_weights=EQUAL_WEIGHTS),
-        replace(tuned_no_norm, name="V6 fields (tuned, no vi-norm)"),
-        replace(tuned, name="V7 vi-norm + fields (tuned)"),
-        replace(tuned_en, name="V8 vi-norm + english stop-words + fields (tuned)"),
+        baseline,
+        replace(baseline, name="V1 unigram", ngram_range=(1, 1)),
+        replace(baseline, name="V2 sublinear-tf", sublinear_tf=True),
+        replace(baseline, name="V3 english stop-words", stop_words="english"),
+        replace(
+            baseline,
+            name="V4 sublinear-tf + english stop-words",
+            sublinear_tf=True,
+            stop_words="english",
+        ),
+        replace(baseline, name="V5 fields (equal)", field_weights=EQUAL_WEIGHTS),
+        replace(tuned, name="V6 fields (tuned)"),
+        replace(tuned_en, name="V7 english stop-words + fields (tuned)"),
     ]
 
 
@@ -157,12 +153,11 @@ def render_markdown(report: list[dict], k: int, queries: list[dict]) -> str:
                 f"{r['ndcg']:.3f} | {r['mrr']:.3f} | {r['coverage']:.1%} | {r['diversity']:.3f} |"
             )
         lines.append("")
-    lines += ["## Cấu hình", "", "| Biến thể | Chuẩn hóa VI | Stop-words | n-gram | sublinear TF | Trọng số trường |", "|---|---|---|---|---|---|"]
+    lines += ["## Cấu hình", "", "| Biến thể | Stop-words | n-gram | sublinear TF | Trọng số trường |", "|---|---|---|---|---|"]
     for entry in report:
         c = entry["config"]
         lines.append(
-            f"| {entry['name']} | {'có' if c.normalize_vietnamese else 'không'} | "
-            f"{c.stop_words or 'không'} | {c.ngram_range[0]}-{c.ngram_range[1]} | "
+            f"| {entry['name']} | {c.stop_words or 'không'} | {c.ngram_range[0]}-{c.ngram_range[1]} | "
             f"{'có' if c.sublinear_tf else 'không'} | {format_weights(c)} |"
         )
     baseline = report[0]

@@ -7,10 +7,10 @@ from agents import (
     BASELINE_CONFIG,
     DEFAULT_CONFIG,
     CoordinatorAgent,
-    Product,
     RecommenderConfig,
     load_catalog,
     normalize_vietnamese,
+    tokenize,
 )
 from experiments.metrics import ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank
 from experiments.run_experiments import evaluate, load_queries
@@ -21,57 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope="module")
 def products():
     return load_catalog(ROOT / "data" / "catalog.csv")
-
-
-@pytest.fixture(scope="module")
-def vietnamese_products():
-    return [
-        Product(
-            product_id="VN01",
-            title="Dien thoai chup anh dem",
-            category="Dien tu",
-            brand="VPhone",
-            description="Dien thoai thong minh camera sac net pin ben bi",
-            tags=("dien-thoai", "chup-anh", "pin-trau"),
-            price_vnd=8500000,
-        ),
-        Product(
-            product_id="VN02",
-            title="Dien thoai pho thong 5G",
-            category="Dien tu",
-            brand="VPhone",
-            description="Dien thoai man hinh lon nghe goi ro rang",
-            tags=("dien-thoai", "5g"),
-            price_vnd=4500000,
-        ),
-        Product(
-            product_id="VN03",
-            title="Tai nghe bluetooth chong on",
-            category="Dien tu",
-            brand="SoundVN",
-            description="Tai nghe khong day am thanh trong treo",
-            tags=("tai-nghe", "bluetooth"),
-            price_vnd=1200000,
-        ),
-        Product(
-            product_id="VN04",
-            title="Dong ho theo doi suc khoe",
-            category="The thao",
-            brand="FitVN",
-            description="Dong ho thong minh do nhip tim chay bo",
-            tags=("dong-ho", "suc-khoe", "the-thao"),
-            price_vnd=2100000,
-        ),
-        Product(
-            product_id="VN05",
-            title="Tham tap yoga chong truot",
-            category="The thao",
-            brand="FitVN",
-            description="Tham tap yoga tai nha em ai ben dep",
-            tags=("yoga", "the-thao"),
-            price_vnd=350000,
-        ),
-    ]
 
 
 @pytest.mark.parametrize(
@@ -88,23 +37,23 @@ def test_normalize_vietnamese(raw: str, expected: str) -> None:
     assert normalize_vietnamese(raw) == expected
 
 
-def test_accented_query_matches_unaccented_catalog(vietnamese_products) -> None:
-    coordinator = CoordinatorAgent(vietnamese_products, DEFAULT_CONFIG)
-    accented, _ = coordinator.recommend(preferences="điện thoại", limit=2)
-    plain, _ = coordinator.recommend(preferences="dien thoai", limit=2)
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Sulfate-Free SHAMPOO", ["sulfate", "free", "shampoo"]),
+        ("hair-care|nail_polish", ["hair", "care", "nail", "polish"]),
+        ("Café crème 2-in-1", ["cafe", "creme", "2", "in", "1"]),
+        ("", []),
+    ],
+)
+def test_tokenize_english(raw: str, expected: list[str]) -> None:
+    assert tokenize(raw) == expected
 
-    assert [r.product.product_id for r in accented] == [r.product.product_id for r in plain]
-    assert {r.product.category for r in accented} == {"Dien tu"}
-    assert accented[0].similarity == pytest.approx(plain[0].similarity)
 
-
-def test_baseline_misses_d_with_stroke(vietnamese_products) -> None:
-    """Ghi lại lỗi của baseline: strip_accents không đổi 'đ' thành 'd'."""
-    baseline = CoordinatorAgent(vietnamese_products, BASELINE_CONFIG)
-    accented, _ = baseline.recommend(preferences="điện thoại", limit=1)
-    plain, _ = baseline.recommend(preferences="dien thoai", limit=1)
-
-    assert accented[0].similarity < plain[0].similarity
+def test_default_config_does_not_normalize_vietnamese() -> None:
+    """Quyết định #1: luồng gợi ý chỉ tiếng Anh, không bước chuẩn hóa tiếng Việt."""
+    assert not hasattr(DEFAULT_CONFIG, "normalize_vietnamese")
+    assert DEFAULT_CONFIG.sublinear_tf and DEFAULT_CONFIG.stop_words == "english"
 
 
 def test_field_weights_change_scores_and_stay_normalized(products) -> None:
@@ -171,21 +120,6 @@ def test_default_model_does_not_regress_on_test_queries(products) -> None:
     test_queries = [q for q in load_queries() if q["split"] == "test"]
     baseline = evaluate(BASELINE_CONFIG, products, test_queries, k=5)
     default = evaluate(DEFAULT_CONFIG, products, test_queries, k=5)
-
-    assert default["ndcg"] >= baseline["ndcg"]
-    assert default["mrr"] >= baseline["mrr"]
-
-
-def test_default_model_does_not_regress_on_vietnamese_queries(vietnamese_products) -> None:
-    """Hồi quy: mô hình mặc định không kém baseline trên bộ query tiếng Việt mẫu."""
-    vn_queries = [
-        {"id": "q1", "preferences": "điện thoại chụp ảnh", "relevance": {"VN01": 2, "VN02": 1}},
-        {"id": "q2", "preferences": "đồng hồ theo dõi sức khỏe", "relevance": {"VN04": 2}},
-        {"id": "q3", "preferences": "tai nghe bluetooth", "relevance": {"VN03": 2}},
-        {"id": "q4", "preferences": "tập yoga tại nhà", "relevance": {"VN05": 2, "VN04": 1}},
-    ]
-    baseline = evaluate(BASELINE_CONFIG, vietnamese_products, vn_queries, k=3)
-    default = evaluate(DEFAULT_CONFIG, vietnamese_products, vn_queries, k=3)
 
     assert default["ndcg"] >= baseline["ndcg"]
     assert default["mrr"] >= baseline["mrr"]

@@ -15,8 +15,6 @@ PRODUCT_FIELDS = ("title", "category", "brand", "description", "tags")
 @dataclass(frozen=True)
 class RecommenderConfig:
     name: str = "custom"
-    # Chuẩn hóa tiếng Việt (bỏ dấu, kể cả đ -> d) cho catalog và truy vấn.
-    normalize_vietnamese: bool = False
     # None: ghép mọi trường thành một văn bản (baseline). Ngược lại: mỗi trường có
     # TF-IDF riêng, similarity = tổng có trọng số của cosine từng trường (đã chuẩn hóa).
     field_weights: Mapping[str, float] | None = field(default=None)
@@ -47,9 +45,9 @@ BASELINE_CONFIG = RecommenderConfig(name="baseline")
 
 # Biến thể được chọn sau thí nghiệm trên catalog Amazon All_Beauty (xem experiments/results.md).
 # Chọn theo NDCG@5 trên tập dev; kết quả báo cáo trên tập test riêng.
+# Không chuẩn hóa tiếng Việt: demo chỉ nhận truy vấn tiếng Anh (README, quyết định #1).
 DEFAULT_CONFIG = RecommenderConfig(
-    name="vi-norm+sublinear-tf+en-stopwords",
-    normalize_vietnamese=True,
+    name="sublinear-tf+en-stopwords",
     sublinear_tf=True,
     stop_words="english",
 )

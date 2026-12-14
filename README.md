@@ -22,8 +22,9 @@ python -m pytest
 
 ## Cách hoạt động
 
+0. **Query Parser** ([agents/query_parser.py](agents/query_parser.py)) chuyển câu hỏi tiếng Anh thành `StructuredQuery` (`keywords`, `category`, `product_type`, `constraints` giá VND, `seed_product_id`) và báo trạng thái `ok` / `partial` / `not_understood`. Chi tiết: [docs/query_parser.md](docs/query_parser.md).
 1. **Profile Agent** tạo truy vấn từ sản phẩm nguồn và sở thích.
-2. **Catalog Agent** chuẩn hóa văn bản (bỏ dấu, kể cả `đ` → `d`), mã hóa bằng TF-IDF (unigram + bigram; `DEFAULT_CONFIG` bật `sublinear_tf=True` và `stop_words="english"` cho dữ liệu `All_Beauty`, đồng thời vẫn hỗ trợ tách trọng số theo từng trường trong `RecommenderConfig`) và tính cosine similarity để tìm ứng viên.
+2. **Catalog Agent** mã hóa văn bản tiếng Anh bằng TF-IDF (unigram + bigram; `DEFAULT_CONFIG` bật `sublinear_tf=True` và `stop_words="english"` cho dữ liệu `All_Beauty`, đồng thời vẫn hỗ trợ tách trọng số theo từng trường trong `RecommenderConfig`) và tính cosine similarity để tìm ứng viên.
 3. **Ranking Agent** xếp hạng theo độ tương đồng; danh mục ưu tiên được cộng điểm nhẹ.
 4. **Explanation Agent** tạo lý do từ danh mục/thương hiệu/tag/từ khóa chung hoặc độ tương đồng.
 5. **Evaluation Agent** tính coverage, độ đa dạng nội tại và độ liên quan trung bình của danh sách hiện tại.
@@ -80,11 +81,11 @@ Nhóm nâng cấp demo theo các quyết định trên. Mỗi thành viên làm 
 
 ## Mô hình hiện tại và phần cần cập nhật
 
-Phần dưới đây ghi nhận **code/thí nghiệm hiện tại**, không thay thế quyết định triển khai mới ở trên. Bản nâng cấp cần bỏ chuẩn hóa tiếng Việt trong luồng gợi ý; Hoàng chịu trách nhiệm cập nhật cấu hình, thí nghiệm và kết quả sau thay đổi. Không dùng bảng kết quả cũ để khẳng định chất lượng của parser hoặc cá nhân hóa theo lịch sử.
+Phần dưới đây ghi nhận **code/thí nghiệm hiện tại**, không thay thế quyết định triển khai mới ở trên. Chuẩn hóa tiếng Việt đã được bỏ khỏi luồng gợi ý (cấu hình, thí nghiệm và kết quả bên dưới đã chạy lại sau thay đổi). Các bảng này đo retrieval/ranking; không dùng chúng để khẳng định chất lượng cá nhân hóa theo lịch sử. Parser được đánh giá riêng bằng `python -m experiments.eval_parser` trên [experiments/parser_queries.json](experiments/parser_queries.json).
 
 ## Mô hình gợi ý: thí nghiệm và kết quả hiện tại (tham khảo)
 
-Cấu hình mô hình hiện nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` (`vi-norm+sublinear-tf+en-stopwords`) là biến thể tốt nhất được chọn trên split `dev` của bộ Amazon `All_Beauty` và đang dùng trong code hiện tại. Chuẩn hóa văn bản ở [agents/text_processing.py](agents/text_processing.py); cấu hình này cần được Hoàng cập nhật theo quyết định mới.
+Cấu hình mô hình hiện nằm ở [agents/model_config.py](agents/model_config.py) (`RecommenderConfig`): `BASELINE_CONFIG` là mô hình ban đầu, `DEFAULT_CONFIG` (`sublinear-tf+en-stopwords`, không chuẩn hóa tiếng Việt) là biến thể tốt nhất được chọn trên split `dev` của bộ Amazon `All_Beauty` và đang dùng trong code hiện tại.
 
 Chạy lại thí nghiệm so sánh cấu hình (khoảng 1.5 phút) và đánh giá trên lịch sử mua thật:
 
@@ -92,6 +93,7 @@ Chạy lại thí nghiệm so sánh cấu hình (khoảng 1.5 phút) và đánh 
 python -m experiments.run_experiments
 python -m experiments.eval_interactions --k 10
 python -m experiments.run_coordination_ablation
+python -m experiments.eval_parser
 ```
 
 Script `run_experiments` đánh giá mọi biến thể trên [data/catalog.csv](data/catalog.csv) (200 sản phẩm Amazon `All_Beauty`) và [experiments/queries.json](experiments/queries.json) (24 query: tự do tiếng Anh, theo sản phẩm seed và kết hợp; nhãn phân cấp 0/1/2). Trọng số trường chỉ được grid search trên split **dev** (12 query); split **test** (12 query) dùng để báo cáo. Kết quả đầy đủ: [experiments/results.md](experiments/results.md).
@@ -101,10 +103,11 @@ Kết quả trên split test (12 query, K = 5):
 | Biến thể | P@5 | R@5 | NDCG@5 | MRR |
 |---|---|---|---|---|
 | V0 baseline (TF-IDF văn bản ghép) | 0.400 | 0.562 | 0.697 | 0.875 |
-| V2 + chuẩn hóa + unigram | 0.417 | 0.583 | 0.713 | 0.892 |
-| V3 + chuẩn hóa + sublinear TF | 0.433 | 0.604 | 0.719 | 0.896 |
-| **V4 + chuẩn hóa + sublinear TF + English stop-words** (mặc định) | **0.467** | **0.646** | **0.772** | **0.917** |
-| V7 + chuẩn hóa + trọng số trường tối ưu trên dev | 0.367 | 0.514 | 0.639 | 0.833 |
+| V1 unigram | 0.417 | 0.583 | 0.713 | 0.892 |
+| V2 sublinear TF | 0.433 | 0.604 | 0.719 | 0.896 |
+| V3 English stop-words | 0.433 | 0.604 | 0.723 | 0.917 |
+| **V4 sublinear TF + English stop-words** (mặc định) | **0.467** | **0.646** | **0.772** | **0.917** |
+| V6 trọng số trường tối ưu trên dev | 0.367 | 0.514 | 0.639 | 0.833 |
 
 Đánh giá bổ sung trên lịch sử tương tác thực tế [data/user_interactions.csv](data/user_interactions.csv) (42 người dùng có tương tác tích cực `rating >= 4.0`, dùng sản phẩm đầu làm seed, K = 10):
 
@@ -118,9 +121,9 @@ Nhận xét:
 
 - Trên catalog tiếng Anh dài/nhiều từ marketing của Amazon `All_Beauty`, kết hợp `sublinear_tf=True` (giảm độ lệch do lặp từ trong mô tả) và `stop_words="english"` giúp **V4** vượt trội trên cả tập `dev` (`NDCG@5 = 0.853`) lẫn `test` (`NDCG@5 = 0.772`, `MRR = 0.917`).
 - Ngược lại, tách riêng TF-IDF theo từng trường lại làm giảm điểm khớp query ngữ nghĩa trên bộ `All_Beauty` (vì từ khóa có thể nằm ở `title` của sản phẩm này nhưng nằm ở `description` của sản phẩm khác), tuy nhiên lại tăng `HitRate@10` khi dự đoán các món khác loại cùng danh mục trong `user_interactions.csv`.
-- Hàm `normalize_vietnamese` (đổi `đ` → `d`, bỏ dấu) vẫn được giữ và kiểm thử độc lập trên fixture tiếng Việt trong `tests/test_model.py` để đảm bảo khả năng xử lý tiếng Việt nếu mở rộng catalog đa ngôn ngữ.
+- Bỏ chuẩn hóa tiếng Việt không đổi kết quả: catalog và query đều tiếng Anh, nên V4 cho đúng số liệu như biến thể `vi-norm` cũ. `normalize_vietnamese` chỉ còn được `ExplanationAgent.explain()` (giải thích tiếng Việt cũ) và UI hiện tại dùng để so khớp từ khóa; không tham gia retrieval/ranking.
 
-`tests/test_model.py` hiện còn kiểm tra chuẩn hóa tiếng Việt, cấu hình, trọng số ranking và metric. Bộ kiểm thử cần được cập nhật cùng thay đổi mô hình để phản ánh đúng phạm vi mới.
+`tests/test_model.py` kiểm tra tokenizer tiếng Anh, cấu hình (không còn `normalize_vietnamese`), trọng số ranking, metric và hồi quy trên split test. `tests/test_query_parser.py` kiểm tra parser trên 30 câu hỏi mẫu, hợp đồng `StructuredQuery`, giá VND và các trạng thái `not_understood`.
 
 ## Dữ liệu và đánh giá
 
@@ -136,5 +139,5 @@ Các metric hiển thị trên giao diện không thay thế đánh giá ranking
 
 ## Kiểm tra
 
-GitHub Actions chạy pytest trên Python 3.10 và 3.12 khi push/pull request. Bộ kiểm thử gồm 39 test case bao gồm điều phối (`CoordinatorAgent`), tải dữ liệu (`Catalog`, `Users`, `UserInteractions`), chuẩn hóa tiếng Việt, mô hình/metric xếp hạng, giải thích, và kiểm thử luồng giao diện Streamlit (`AppTest`).
+GitHub Actions chạy pytest trên Python 3.10 và 3.12 khi push/pull request. Bộ kiểm thử gồm 96 test case bao gồm điều phối (`CoordinatorAgent`), tải dữ liệu (`Catalog`, `Users`, `UserInteractions`), parser truy vấn tiếng Anh, mô hình/metric xếp hạng, giải thích, và kiểm thử luồng giao diện Streamlit (`AppTest`).
 
