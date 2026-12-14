@@ -12,7 +12,9 @@ from agents import (
     CoordinatorAgent,
     Product,
     Recommendation,
+    StructuredQuery,
     User,
+    get_user_interactions,
     load_catalog,
     load_users,
 )
@@ -225,24 +227,34 @@ def inject_storefront_styles() -> None:
 
 def run_recommendation(
     coordinator: CoordinatorAgent,
+    user_id: str,
     seed_product_id: str | None,
     preferences: str,
     preferred_category: str | None,
     limit: int,
     only_selected_category: bool,
     result_filter_category: str,
-) -> tuple[list[Recommendation], EvaluationMetrics, bool]:
+) -> tuple[list[Recommendation], EvaluationMetrics, bool, dict]:
     hard_category = result_filter_category != ANY_CATEGORY
     category = result_filter_category if hard_category else preferred_category
     strict_filter = hard_category or (only_selected_category and category is not None)
-    recommendations, metrics = coordinator.recommend(
+
+    # Hoang's natural-language parser is not part of the merged source yet.
+    # Until it is available, pass the search text through as query keywords.
+    query = StructuredQuery(
+        keywords=preferences.strip(),
+        category=category,
         seed_product_id=seed_product_id,
-        preferences=preferences,
-        preferred_category=category,
-        limit=limit,
-        only_preferred_category=strict_filter,
     )
-    return recommendations, metrics, strict_filter
+    interactions = get_user_interactions(user_id)
+    recommendations, metrics, trace = coordinator.recommend_for_user(
+        user_id=user_id,
+        query=query,
+        interactions=interactions,
+        limit=limit,
+        only_in_category=strict_filter,
+    )
+    return recommendations, metrics, strict_filter, trace.extra
 
 
 def render_top_strip() -> None:
@@ -682,12 +694,15 @@ def render_recommendations(
 
     try:
         with st.spinner("Finding products that match your search…"):
-            recommendations, metrics = coordinator.recommend(
+            recommendations, metrics, strict, trace_extra = run_recommendation(
+                coordinator=coordinator,
+                user_id=current_user.user_id,
                 seed_product_id=seed_id,
                 preferences=query,
                 preferred_category=selected_category,
                 limit=count,
-                only_preferred_category=strict,
+                only_selected_category=only_preferred,
+                result_filter_category=filter_category,
             )
     except ValueError:
         st.error(
@@ -698,6 +713,17 @@ def render_recommendations(
         if st.button("Try again", icon=":material/refresh:"):
             st.rerun()
         return
+
+    positive_count = trace_extra.get("positive_count", 0)
+    if trace_extra.get("history_fallback"):
+        st.info(
+            "No positive purchase history was found for this profile. These results use your current search or selected product.",
+            icon=":material/person_search:",
+        )
+    else:
+        st.caption(
+            f"Personalized using {positive_count} positive interactions from profile {current_user.user_id}."
+        )
 
     recommendations = sort_recommendations(recommendations, sort_mode)
     filter_text = selected_category if strict else "All related categories"
