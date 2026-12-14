@@ -456,7 +456,7 @@ def render_product_card(
     with st.container(border=True, height="stretch", key=f"product_card_{product_slug}"):
         image_source = getattr(product, "image_url", None) or PRODUCT_IMAGE_FALLBACK
         st.image(image_source, alt=f"Product image: {product.title}", width="stretch")
-        favorite_col, badge_col = st.columns([1, 3], vertical_alignment="center")
+        favorite_col, _ = st.columns([1, 3], vertical_alignment="center")
         with favorite_col:
             is_favorite = product.product_id in st.session_state["favorite_ids"]
             st.button(
@@ -466,9 +466,6 @@ def render_product_card(
                 args=(product.product_id,),
                 width="stretch",
             )
-        with badge_col:
-            if recommendation is not None:
-                st.badge(f"Match {recommendation.score:.0%}", icon=":material/auto_awesome:")
         badges = [f":violet-badge[#{index + 1}]"]
         if preferred_category and product.category == preferred_category:
             badges.append(":green-badge[Preferred category]")
@@ -479,15 +476,15 @@ def render_product_card(
         st.caption(f"★ {product.rating:.1f} · {product.review_count:,} reviews")
         if product.description:
             st.write(shorten_text(product.description, 125))
-        if recommendation is not None:
-            st.info(
-                display_explanation(recommendation.explanation),
-                icon=":material/auto_awesome:",
-            )
-            st.caption(
-                f"Match score {recommendation.score:.3f} · TF-IDF {recommendation.similarity:.3f}",
-                help="Cosine TF-IDF scores are usually below 1.0; compare products within this result list.",
-            )
+        # if recommendation is not None:
+        #     # st.info(
+        #     #     display_explanation(recommendation.explanation),
+        #     #     icon=":material/auto_awesome:",
+        #     # )
+        #     # st.caption(
+        #     #     f"Match score {recommendation.score:.3f} · TF-IDF {recommendation.similarity:.3f}",
+        #     #     help="Cosine TF-IDF scores are usually below 1.0; compare products within this result list.",
+        #     # )
         if search_terms:
             tag_badges = []
             for tag in product.tags[:5]:
