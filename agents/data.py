@@ -17,6 +17,7 @@ class Product:
     sub_category: str = ""
     rating: float = 5.0
     review_count: int = 0
+    image_url: str = ""
 
     @property
     def searchable_text(self) -> str:
@@ -54,6 +55,7 @@ def load_catalog(path: str | Path) -> list[Product]:
                 sub_category=row.get("sub_category", "").strip(),
                 rating=float(row.get("rating") or 5.0),
                 review_count=int(row.get("review_count") or 0),
+                image_url=row.get("image_url", "").strip(),
             )
             for row in rows
         ]
