@@ -5,3 +5,7 @@ __pycache__/
 *.py[cod]
 .coverage
 .DS_Store
+data/demo_store/
+data/chroma_episodic_memory/
+data/*.db
+
