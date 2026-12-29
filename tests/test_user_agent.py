@@ -32,6 +32,12 @@ from agents.user_agent import (
     run_user_agent,
     update_user_feedback,
 )
+from agents.user_agent.agent import (
+    _extract_query_signals,
+    _filter_stored_constraints_for_context,
+    _tokenize_content_words,
+)
+from agents.user_agent.schemas import LLMSynthesisOutput
 from data.mock_user_data import seed_domain_data
 
 
@@ -124,27 +130,28 @@ class FakeDecisionLLM:
                 )
             return AIMessage(content="", tool_calls=calls)
 
-        # Step 3: Final structured JSON synthesis
+        # Step 3: Final structured JSON synthesis (Phase 1 context-aware mock)
         behavior = tool_results.get("analyze_user_behavior_and_vector", {})
+        profile = tool_results.get("get_user_profile", {})
         pos_tags = behavior.get("top_positive_tags", [])
         neg_tags = behavior.get("top_negative_tags", [])
+        stored_constraints = profile.get("constraints", []) if use_history else []
+        recent_items = behavior.get("recent_interactions", [])
 
-        # Simple deterministic extraction of constraints & short-term tokens from query
-        query_constraints: list[str] = []
-        price_match = re.search(r"(under|<=)\s*\$?\d+", query, flags=re.IGNORECASE)
-        if price_match:
-            query_constraints.append(price_match.group(0).strip())
-        if "no " in query.lower():
-            m_no = re.search(r"no\s+[a-zA-Z0-9\s-]{2,25}", query, flags=re.IGNORECASE)
-            if m_no:
-                query_constraints.append(m_no.group(0).strip().rstrip(".,"))
+        query_hard, query_soft_pos, query_soft_neg = _extract_query_signals(query)
+        retained_stored: list[str] = []
+        dropped_stored: list[str] = []
+        if use_history and stored_constraints:
+            retained_stored, dropped_stored = _filter_stored_constraints_for_context(
+                stored_constraints=stored_constraints,
+                query=query,
+                query_hard_constraints=query_hard,
+                behavior_tags=pos_tags,
+                recent_items=recent_items,
+            )
 
-        query_terms = [
-            tok.lower()
-            for tok in re.findall(r"[a-zA-Z0-9-]+", query)
-            if len(tok) > 3 and tok.lower() not in {"need", "want", "looking", "under", "with", "suggest", "recommend"}
-        ]
-        short_term = query_terms[:5]
+        query_terms = list(_tokenize_content_words(query))[:5]
+        short_term = list(dict.fromkeys([*query_soft_pos, *query_terms]))
 
         payload = {
             "profile_summary": (
@@ -152,14 +159,20 @@ class FakeDecisionLLM:
             ),
             "long_term_preferences": pos_tags[:5] if (use_history and not is_cold_start) else [],
             "short_term_preferences": short_term,
-            "negative_preferences": neg_tags[:5] if (use_history and not is_cold_start) else [],
-            "hard_constraints": query_constraints,
-            "top_keywords": (pos_tags[:4] if use_history else []) + short_term[:4],
+            "negative_preferences": list(
+                dict.fromkeys(
+                    [*query_soft_neg, *(neg_tags[:5] if (use_history and not is_cold_start) else [])]
+                )
+            ),
+            "hard_constraints": list(dict.fromkeys([*query_hard, *retained_stored])),
+            "retained_stored_constraints": retained_stored,
+            "dropped_stored_constraints": dropped_stored,
+            "top_keywords": (pos_tags[:4] if use_history else []) + query_terms[:4],
             "reasoning_summary": (
                 f"Synthesized user representation (cold_start={is_cold_start}, use_history={use_history})."
             ),
         }
-        return AIMessage(content=json.dumps(payload))
+        return AIMessage(content=json.dumps(payload, ensure_ascii=False))
 
 
 @pytest.fixture()
@@ -413,7 +426,7 @@ def test_langchain_tools_bound_to_kb(temp_kb: UserKnowledgeBase) -> None:
             "ecom_warm_1",
             "I need a portable travel keyboard under $180 with no loud clicks",
             "wireless",
-            "budget <= $250",
+            "no wired peripherals",
         ),
         (
             "movies",
@@ -660,3 +673,298 @@ def test_resolve_candidate_models_deduplication(monkeypatch: pytest.MonkeyPatch)
         "gemma-4-31b-it",
         "gemini-2.5-flash",
     ]
+
+
+# ----------------------------------------------------------------------
+# 5. Phase 1 Tests: Context-Aware Constraints, Hard/Soft Separation & Validation
+# ----------------------------------------------------------------------
+
+
+class _ScriptedSynthesisLLM:
+    """Mock LLM that executes normal tool calls and returns a scripted final text response."""
+
+    def __init__(self, final_content: str) -> None:
+        self._final_content = final_content
+        self._delegate = FakeDecisionLLM()
+
+    def bind_tools(self, tools: list[Any]) -> "_ScriptedSynthesisLLM":
+        self._delegate.bind_tools(tools)
+        return self
+
+    def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+        msg = self._delegate.invoke(messages)
+        if getattr(msg, "tool_calls", None):
+            return msg
+        return AIMessage(content=self._final_content)
+
+
+def test_phase1_budget_conflict_overrides_historical_without_fx_conversion(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    stored_before = list(temp_kb.get_user("ecom_warm_1")["constraints"])
+
+    # Even if an LLM mistakenly includes both historical budget and query budget,
+    # Phase 1 post-validation must drop the conflicting historical budget and keep VND exact.
+    scripted = json.dumps(
+        {
+            "profile_summary": "Warm user looking for a smartphone under 2,000,000 VND.",
+            "long_term_preferences": ["wireless", "minimalist"],
+            "short_term_preferences": ["smartphone"],
+            "negative_preferences": ["bulky"],
+            "hard_constraints": ["price < 2000000 VND", "budget <= $250"],
+            "retained_stored_constraints": ["budget <= $250"],
+            "dropped_stored_constraints": ["no wired peripherals"],
+            "top_keywords": ["smartphone"],
+            "reasoning_summary": "Query specifies VND budget.",
+        }
+    )
+    req = UserAgentRequest(
+        request_id="req-p1-budget",
+        user_id="ecom_warm_1",
+        query="tìm cho tôi 1 điện thoại dưới 2 triệu",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=_ScriptedSynthesisLLM(scripted))
+
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    # No currency conversion to USD
+    assert not any("usd" in c.lower() or "$" in c for c in resp.hard_constraints)
+    # Long-term SQLite profile must NOT be mutated by a single session query
+    assert temp_kb.get_user("ecom_warm_1")["constraints"] == stored_before
+
+
+def test_phase1_irrelevant_historical_constraint_dropped_on_category_switch(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    req = UserAgentRequest(
+        request_id="req-p1-cat-switch",
+        user_id="ecom_warm_1",
+        query="tim cho toi 1 dien thoai duoi 2 trieu",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=FakeDecisionLLM())
+
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    # Long-term preferences remain preserved in the long-term field
+    assert "wireless" in [p.lower() for p in resp.long_term_preferences]
+
+
+def test_phase1_relevant_non_conflicting_historical_constraint_retained(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    req = UserAgentRequest(
+        request_id="req-p1-relevant",
+        user_id="ecom_warm_1",
+        query="I need a compact wireless keyboard under $180",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=FakeDecisionLLM())
+
+    assert "price < 180 USD" in resp.hard_constraints
+    assert "no wired peripherals" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+
+
+def test_phase1_hard_constraints_vs_soft_preferences_separation(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    # Simulate an LLM accidentally leaking English & Vietnamese soft preferences into hard_constraints
+    scripted = json.dumps(
+        {
+            "profile_summary": "User seeking a smartphone under 2,000,000 VND.",
+            "long_term_preferences": ["minimalist"],
+            "short_term_preferences": ["smartphone"],
+            "negative_preferences": [],
+            "hard_constraints": [
+                "price < 2000000 VND",
+                "không lấy hàng cũ",
+                "no wired peripherals where possible",
+                "avoid clutter",
+                "ưu tiên pin trâu nếu có thể",
+                "hạn chế máy nặng",
+                "ideally matte black",
+            ],
+            "top_keywords": ["smartphone"],
+            "reasoning_summary": "Mixed hard and soft items to test business guard.",
+        },
+        ensure_ascii=False,
+    )
+    req = UserAgentRequest(
+        request_id="req-p1-hard-soft",
+        user_id="ecom_warm_1",
+        query="tìm cho tôi 1 điện thoại dưới 2 triệu, ưu tiên pin trâu nếu có thể, không lấy hàng cũ",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=_ScriptedSynthesisLLM(scripted))
+
+    # Strict hard constraints stay
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "không lấy hàng cũ" in resp.hard_constraints
+
+    # Soft positive & soft negative phrases must NOT stay in hard_constraints
+    for soft_item in (
+        "no wired peripherals where possible",
+        "avoid clutter",
+        "ưu tiên pin trâu nếu có thể",
+        "hạn chế máy nặng",
+        "ideally matte black",
+    ):
+        assert soft_item not in resp.hard_constraints
+
+    # Demoted to the right preference buckets
+    assert "ưu tiên pin trâu nếu có thể" in resp.short_term_preferences
+    assert "ideally matte black" in resp.short_term_preferences
+    assert "no wired peripherals where possible" in resp.negative_preferences
+    assert "avoid clutter" in resp.negative_preferences
+    assert "hạn chế máy nặng" in resp.negative_preferences
+
+
+def test_phase1_vietnamese_with_diacritics_query(temp_kb: UserKnowledgeBase) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    req = UserAgentRequest(
+        request_id="req-p1-vi-diacritics",
+        user_id="ecom_warm_1",
+        query="tìm cho tôi 1 điện thoại dưới 2 triệu, ưu tiên pin trâu, không lấy hàng cũ",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=FakeDecisionLLM())
+
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "không lấy hàng cũ" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    assert any("pin trâu" in p.lower() for p in resp.short_term_preferences)
+    assert not any("pin trâu" in c.lower() for c in resp.hard_constraints)
+
+
+def test_phase1_vietnamese_without_diacritics_query(temp_kb: UserKnowledgeBase) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    req = UserAgentRequest(
+        request_id="req-p1-vi-nodiacritics",
+        user_id="ecom_warm_1",
+        query="tim cho toi 1 dien thoai duoi 2 trieu, uu tien pin trau, khong qua 200g",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=FakeDecisionLLM())
+
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "weight <= 200g" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    assert any("pin trau" in p.lower() for p in resp.short_term_preferences)
+
+
+def test_phase1_malformed_json_output_triggers_safe_fallback(temp_kb: UserKnowledgeBase) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    req = UserAgentRequest(
+        request_id="req-p1-bad-json",
+        user_id="ecom_warm_1",
+        query="tim cho toi 1 dien thoai duoi 2 trieu",
+        use_history=True,
+    )
+    resp = run_user_agent(
+        req,
+        kb=temp_kb,
+        llm=_ScriptedSynthesisLLM("Sorry, I cannot process this request due to policy. {broken json"),
+    )
+
+    assert isinstance(resp, UserAgentResponse)
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    assert "Sorry" not in resp.profile_summary
+    assert any("[Validation Error]" in line for line in resp.reasoning_trace)
+
+
+def test_phase1_wrong_type_json_output_rejected_by_pydantic(temp_kb: UserKnowledgeBase) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    wrong_type_json = json.dumps(
+        {
+            "profile_summary": 12345,
+            "hard_constraints": "price < 2000000 VND",
+            "short_term_preferences": [1, {"bad": True}],
+        }
+    )
+
+    # Direct Pydantic schema check
+    with pytest.raises(Exception):
+        LLMSynthesisOutput.model_validate(json.loads(wrong_type_json))
+
+    req = UserAgentRequest(
+        request_id="req-p1-wrong-type",
+        user_id="ecom_warm_1",
+        query="tim cho toi 1 dien thoai duoi 2 trieu",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=_ScriptedSynthesisLLM(wrong_type_json))
+
+    assert isinstance(resp, UserAgentResponse)
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    assert any("[Validation Error]" in line for line in resp.reasoning_trace)
+
+
+def test_phase1_fallback_does_not_invent_or_blindly_merge_historical_constraints(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    broken_models = {
+        "model-a": _FlakyLLM("model-a", failures_before_success=99, status_code=503),
+    }
+    router = ResilientLLMRouter(
+        candidate_models=["model-a"],
+        llm_factory=lambda name: broken_models[name],
+        retry_delays=(0.0, 0.0),
+    )
+
+    req = UserAgentRequest(
+        request_id="req-p1-fallback-safe",
+        user_id="ecom_warm_1",
+        query="tim cho toi 1 dien thoai duoi 2 trieu",
+        use_history=True,
+    )
+    resp = run_user_agent(req, kb=temp_kb, router=router)
+
+    assert isinstance(resp, UserAgentResponse)
+    assert "price < 2000000 VND" in resp.hard_constraints
+    assert "budget <= $250" not in resp.hard_constraints
+    assert "no wired peripherals" not in resp.hard_constraints
+    assert any("[Offline Fallback]" in line for line in resp.reasoning_trace)
+
+
+def test_phase1_use_history_false_excludes_all_historical_constraints_and_data(
+    temp_kb: UserKnowledgeBase,
+) -> None:
+    seed_domain_data(temp_kb, "ecommerce", reset=True)
+    # Even if an LLM mistakenly emits a stored constraint while use_history=False, guard strips it
+    scripted = json.dumps(
+        {
+            "profile_summary": "Session-only request for a budget smartphone.",
+            "long_term_preferences": ["wireless"],
+            "short_term_preferences": ["smartphone"],
+            "negative_preferences": [],
+            "hard_constraints": ["price < 2000000 VND", "budget <= $250", "no wired peripherals"],
+            "top_keywords": ["smartphone"],
+            "reasoning_summary": "Session-only synthesis.",
+        }
+    )
+    req = UserAgentRequest(
+        request_id="req-p1-no-hist",
+        user_id="ecom_warm_1",
+        query="tìm điện thoại dưới 2 triệu",
+        use_history=False,
+    )
+    resp = run_user_agent(req, kb=temp_kb, llm=_ScriptedSynthesisLLM(scripted))
+
+    assert resp.user_vector == {}
+    assert resp.episodic_notes == []
+    assert resp.long_term_preferences == []
+    assert resp.hard_constraints == ["price < 2000000 VND"]

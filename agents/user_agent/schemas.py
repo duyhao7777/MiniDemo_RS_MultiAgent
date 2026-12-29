@@ -8,10 +8,10 @@ Defines the standardized communication contracts between:
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UserAgentRequest(BaseModel):
@@ -113,3 +113,109 @@ class FeedbackEvent(BaseModel):
         default=None,
         description="Optional new hard constraint discovered from this feedback event.",
     )
+
+
+
+def _validate_clean_str_list(value: Any, field_name: str) -> list[str]:
+    """Strictly validate that `value` is a list of strings, trimming and deduplicating."""
+    if not isinstance(value, list):
+        raise ValueError(f"Field '{field_name}' must be a list of strings, got {type(value).__name__}.")
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(value):
+        if not isinstance(item, str):
+            raise ValueError(
+                f"Element {idx} of '{field_name}' must be a string, got {type(item).__name__}."
+            )
+        text = item.strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(text)
+    return cleaned
+
+
+class LLMSynthesisOutput(BaseModel):
+    """Internal Pydantic v2 schema validating structured JSON output from the Decision Core LLM.
+
+    Kept internal so public schemas (`UserAgentRequest`, `UserAgentResponse`, `FeedbackEvent`)
+    remain 100% backward compatible with downstream agents.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    profile_summary: str = Field(
+        ...,
+        description="Required non-empty concise summary of the user's profile and current intent.",
+    )
+    long_term_preferences: list[str] = Field(
+        default_factory=list,
+        description="Stable long-term preferences backed by historical profile/interactions.",
+    )
+    short_term_preferences: list[str] = Field(
+        default_factory=list,
+        description="Immediate, flexible soft preferences for the current session query.",
+    )
+    negative_preferences: list[str] = Field(
+        default_factory=list,
+        description="Disliked attributes or soft avoidance preferences.",
+    )
+    hard_constraints: list[str] = Field(
+        default_factory=list,
+        description="Strict Pass/Fail constraints applicable to the current query context only.",
+    )
+    top_keywords: list[str] = Field(
+        default_factory=list,
+        description="Highest-priority descriptive keywords for retrieval.",
+    )
+    retained_stored_constraints: list[str] = Field(
+        default_factory=list,
+        description="Subset of historical stored constraints verified as still relevant and non-conflicting.",
+    )
+    dropped_stored_constraints: list[str] = Field(
+        default_factory=list,
+        description="Subset of historical stored constraints dropped due to conflict or category mismatch.",
+    )
+    reasoning_summary: str = Field(
+        default="",
+        description="Brief high-level explanation of constraint and preference decisions.",
+    )
+
+    @field_validator("profile_summary", mode="before")
+    @classmethod
+    def _validate_profile_summary(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError(f"Field 'profile_summary' must be a string, got {type(value).__name__}.")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field 'profile_summary' must not be empty.")
+        return cleaned
+
+    @field_validator("reasoning_summary", mode="before")
+    @classmethod
+    def _validate_reasoning_summary(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError(
+                f"Field 'reasoning_summary' must be a string, got {type(value).__name__}."
+            )
+        return value.strip()
+
+    @field_validator(
+        "long_term_preferences",
+        "short_term_preferences",
+        "negative_preferences",
+        "hard_constraints",
+        "top_keywords",
+        "retained_stored_constraints",
+        "dropped_stored_constraints",
+        mode="before",
+    )
+    @classmethod
+    def _validate_string_lists(cls, value: Any, info: Any) -> list[str]:
+        if value is None:
+            return []
+        return _validate_clean_str_list(value, info.field_name)

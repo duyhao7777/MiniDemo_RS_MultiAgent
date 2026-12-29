@@ -26,6 +26,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from typing import Annotated, Any, Callable, Optional, Sequence, TypedDict
 
 from dotenv import load_dotenv
@@ -34,10 +35,16 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from pydantic import ValidationError
 
 from agents.user_agent.content_based import COLD_START_MIN_INTERACTIONS, build_user_content_profile
 from agents.user_agent.knowledge_base import UserKnowledgeBase, get_default_kb
-from agents.user_agent.schemas import FeedbackEvent, UserAgentRequest, UserAgentResponse
+from agents.user_agent.schemas import (
+    FeedbackEvent,
+    LLMSynthesisOutput,
+    UserAgentRequest,
+    UserAgentResponse,
+)
 from agents.user_agent.tools import create_user_agent_tools
 
 load_dotenv()
@@ -48,7 +55,7 @@ TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 DEFAULT_RETRY_DELAYS: tuple[float, ...] = (2.0, 4.0)
 
 SYSTEM_PROMPT = """You are a domain-agnostic User Agent inside a Multi-Agent Recommender System.
-Your job is to build an accurate, structured representation of a user for the downstream Manager Agent, regardless of domain (e-commerce, movies, music, books, travel, etc.).
+Your job is to build an accurate, structured representation of a user for the downstream Manager Agent, regardless of domain (e-commerce, movies, music, books, travel, etc.) and language (English, Vietnamese with diacritics, or Vietnamese without diacritics).
 
 You have 4 tools available:
 1. `handle_cold_start_check(user_id)` - Check interaction count and whether the user is cold-start (< 3 interactions).
@@ -61,19 +68,34 @@ Decision policy:
 - If `use_history` is true:
   * Call `get_user_profile(user_id)`.
   * If the user has interactions (especially warm users with >= 3 interactions), call `analyze_user_behavior_and_vector(user_id)` and `retrieve_episodic_memory(user_id, query)`.
-  * If the user is cold-start (0 interactions), do NOT invent long-term history; focus on extracting `short_term_preferences` and `hard_constraints` from the current `query` (and any stated profile fields if present).
+  * If the user is cold-start (0 interactions), do NOT invent long-term history; focus on extracting `short_term_preferences` and `hard_constraints` from the current `query` (and any stated profile fields if relevant).
 - If `use_history` is false:
-  * Treat this as a session-only request: focus strictly on `query` to extract `short_term_preferences`, `negative_preferences`, and `hard_constraints`, without relying on historical interaction vectors.
+  * Treat this as a session-only request: focus strictly on `query` to extract `short_term_preferences`, `negative_preferences`, and `hard_constraints`, without using stored historical constraints or interaction vectors.
+
+Definitions (strictly distinguish these 5 categories):
+- `hard_constraints`: Mandatory Pass/Fail filtering conditions applicable to the CURRENT query (e.g., strict price ceiling, strict runtime limit, mandatory exclusion like allergies or "không lấy hàng cũ" / "no horror"). NEVER put soft/flexible desires or hedged phrases ("where possible", "ideally", "prefer", "avoid clutter", "ưu tiên", "nếu có thể", "hạn chế") into `hard_constraints`.
+- `short_term_preferences`: Immediate, flexible needs and soft preferences extracted from the current session query (e.g., "pin trâu", "portable", "cafe-friendly").
+- `long_term_preferences`: Stable long-term preferences backed by historical profile/interactions. Do NOT overwrite or erase long-term preferences just because of a single session query.
+- `negative_preferences`: Disliked traits or soft avoidance preferences (e.g., "avoid clutter", "bulky", "hạn chế máy nặng", "cheap-plastic").
+- Context-aware historical constraint filtering rules:
+  1. Query overrides Profile on conflict: If the current query specifies a constraint (e.g., budget/price or runtime) that conflicts with a stored historical constraint (e.g., query says "dưới 2 triệu" while profile says "budget <= $250"), keep ONLY the current query constraint in `hard_constraints` and put the overridden one in `dropped_stored_constraints`.
+  2. Context/Category Relevance: Retain a stored historical constraint ONLY if it still applies to the current query's item category/context AND does not conflict with the query (e.g., "no wired peripherals" applies to keyboards/mice/headsets, NOT to buying a smartphone). Do NOT drop relevant, non-conflicting stored constraints mechanically.
+  3. Preserve exact operator, numeric value, and currency — NEVER convert currencies:
+     - Strict less-than ("dưới", "duoi", "under", "below", "<") -> `<` (e.g., "dưới 2 triệu" / "duoi 2 trieu" -> "price < 2000000 VND"; "under $180" -> "price < 180 USD").
+     - Less-than-or-equal ("không quá", "khong qua", "tối đa", "toi da", "trở xuống", "up to", "at most", "<=") -> `<=` (e.g., "không quá 2 triệu" -> "price <= 2000000 VND").
+  4. Never invent constraints or preferences unsupported by the query or tool outputs.
 
 Once you have gathered all required evidence, STOP calling tools and reply with ONLY a valid JSON object (no markdown commentary outside the JSON) containing these exact keys:
 {
   "profile_summary": "Concise 1-3 sentence synthesis of the user's profile and current intent.",
   "long_term_preferences": ["list of stable positive preferences from history/profile; empty list if cold-start or use_history=false"],
-  "short_term_preferences": ["list of immediate preferences/goals extracted from the current query"],
-  "negative_preferences": ["list of attributes, tags, or topics the user dislikes or wants to avoid"],
-  "hard_constraints": ["list of strict constraints merged from profile and current query (budget, exclusions, format, etc.)"],
-  "top_keywords": ["ordered list of the most important retrieval keywords combining profile and current query"],
-  "reasoning_summary": "Brief explanation of how you combined cold-start status, history, episodic notes, and query intent."
+  "short_term_preferences": ["list of immediate flexible needs/soft preferences extracted from the current query"],
+  "negative_preferences": ["list of attributes, tags, or soft avoidances the user dislikes or wants to minimize"],
+  "hard_constraints": ["list of STRICT mandatory constraints applicable ONLY to the current query (current query constraints + relevant non-conflicting stored constraints)"],
+  "retained_stored_constraints": ["subset of stored profile constraints kept because they are relevant and non-conflicting"],
+  "dropped_stored_constraints": ["subset of stored profile constraints dropped due to conflict or category irrelevance"],
+  "top_keywords": ["ordered list of the most important retrieval keywords combining current query and relevant profile terms"],
+  "reasoning_summary": "Brief explanation of how you filtered historical constraints, separated hard vs soft preferences, and synthesized intent."
 }
 """
 
@@ -87,6 +109,490 @@ class UserAgentState(TypedDict):
     reasoning_trace: list[str]
     step_count: int
     final_response: Optional[UserAgentResponse]
+
+
+def _strip_vietnamese_diacritics(text: str) -> str:
+    """Normalize Vietnamese (with/without diacritics) and English text for comparison."""
+    replaced = text.replace("đ", "d").replace("Đ", "D")
+    decomposed = unicodedata.normalize("NFD", replaced)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return stripped.lower()
+
+
+def _format_numeric_value(value: float) -> str:
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:g}"
+
+
+def _parse_number(raw: str) -> float:
+    return float(raw.replace(",", ".").strip())
+
+
+def _is_budget_constraint(text: str) -> bool:
+    norm = _strip_vietnamese_diacritics(text)
+    return bool(
+        re.search(
+            r"(?:\bbudget\b|\bprice\b|\bgia\b|\bngan sach\b|\$|\busd\b|\bvnd\b|\beur\b|"
+            r"\b\d+(?:[.,]\d+)?\s*(?:trieu|tr|k|nghin|ngan|dong|d)\b)",
+            norm,
+        )
+    )
+
+
+def _is_runtime_constraint(text: str) -> bool:
+    norm = _strip_vietnamese_diacritics(text)
+    return bool(
+        re.search(
+            r"(?:\bruntime\b|\bduration\b|\bthoi luong\b|"
+            r"\b\d+(?:[.,]\d+)?\s*(?:minutes?|mins?|hours?|hrs?|phut|gio)\b)",
+            norm,
+        )
+    )
+
+
+def _is_weight_constraint(text: str) -> bool:
+    norm = _strip_vietnamese_diacritics(text)
+    return bool(
+        re.search(
+            r"(?:\bweight\b|\btrong luong\b|\bcan nang\b|\b\d+(?:[.,]\d+)?\s*(?:kg|grams?|g)\b)",
+            norm,
+        )
+    )
+
+
+_SOFT_HEDGING_PATTERNS = (
+    r"\bwhere possible\b",
+    r"\bif possible\b",
+    r"\bideally\b",
+    r"\bpreferably\b",
+    r"\bprefer\b",
+    r"\bpreferred\b",
+    r"\bnice to have\b",
+    r"\bwould like\b",
+    r"\bif available\b",
+    r"\boptional\b",
+    r"\btry to\b",
+    r"\bneu co the\b",
+    r"\buu tien\b",
+    r"\bmong muon\b",
+    r"\btot nhat la\b",
+    r"\bnen co\b",
+    r"\bcang tot\b",
+    r"\bthich hon\b",
+    r"\bneu duoc\b",
+    r"\bco the thi\b",
+)
+
+_SOFT_NEGATIVE_PATTERNS = (
+    r"\bavoid\b",
+    r"\bminimize\b",
+    r"\bless\s+\w+",
+    r"\bhan che\b",
+    r"\bbot\s+\w+",
+    r"\bnothing too\b",
+)
+
+
+def _classify_constraint_hardness(text: str) -> str:
+    """Classify a candidate constraint as 'hard', 'soft_positive', or 'soft_negative'.
+
+    Acts as a bilingual (Vietnamese + English) business guard to prevent flexible
+    preferences or soft avoidances from polluting `hard_constraints`.
+    """
+    norm = _strip_vietnamese_diacritics(text).strip()
+    if not norm:
+        return "soft_positive"
+
+    has_soft_hedge = any(re.search(pat, norm) for pat in _SOFT_HEDGING_PATTERNS)
+    has_neg_intent = bool(
+        re.search(r"\b(?:no|not|without|avoid|never|khong|tranh|han che|nothing)\b", norm)
+    )
+    if has_soft_hedge:
+        return "soft_negative" if has_neg_intent else "soft_positive"
+
+    if any(re.search(pat, norm) for pat in _SOFT_NEGATIVE_PATTERNS):
+        return "soft_negative"
+
+    return "hard"
+
+
+def _extract_query_signals(query: str) -> tuple[list[str], list[str], list[str]]:
+    """Extract evidence-backed (hard_constraints, soft_positive, soft_negative) from query.
+
+    Preserves exact operators (`<` vs `<=` vs `>` vs `>=`), numeric values, and currencies
+    without converting between currencies, across Vietnamese (with/without diacritics) and English.
+    """
+    hard: list[str] = []
+    soft_pos: list[str] = []
+    soft_neg: list[str] = []
+
+    norm_full = _strip_vietnamese_diacritics(query)
+
+    # 1. Vietnamese VND price constraints (exact operator & value, no currency conversion)
+    vnd_multipliers = {
+        "trieu": 1_000_000,
+        "tr": 1_000_000,
+        "k": 1_000,
+        "nghin": 1_000,
+        "ngan": 1_000,
+        "vnd": 1,
+        "dong": 1,
+        "d": 1,
+    }
+    vnd_patterns = [
+        (
+            "<=",
+            r"(?:khong qua|toi da|<=|gia toi da|muc gia toi da)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan|vnd|dong|d)\b",
+        ),
+        (
+            "<=",
+            r"(\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan|vnd|dong|d)\s*(?:tro xuong|do lai)\b",
+        ),
+        (
+            "<",
+            r"(?:duoi|nho hon|it hon|(?<!<)<(?!=))\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan|vnd|dong|d)\b",
+        ),
+        (
+            ">=",
+            r"(?:toi thieu|>=|tu)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan|vnd|dong|d)\s*(?:tro len)?\b",
+        ),
+        (
+            ">",
+            r"(?:tren|lon hon|(?<!>)>(?!=))\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan|vnd|dong|d)\b",
+        ),
+    ]
+    for op, pat in vnd_patterns:
+        for m in re.finditer(pat, norm_full):
+            amount = _parse_number(m.group(1)) * vnd_multipliers[m.group(2)]
+            hard.append(f"price {op} {_format_numeric_value(amount)} VND")
+
+    # 2. English USD price constraints (exact operator & value, no currency conversion)
+    usd_patterns = [
+        (
+            "<=",
+            r"(?:<=|at most|up to|max(?:imum)?(?:\s+budget)?|budget\s*<=)\s*(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:usd|dollars?)\b)",
+        ),
+        (
+            "<",
+            r"(?:under|below|less than|(?<!<)<(?!=))\s*(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:usd|dollars?)\b)",
+        ),
+        (
+            ">=",
+            r"(?:>=|at least|min(?:imum)?)\s*(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:usd|dollars?)\b)",
+        ),
+        (
+            ">",
+            r"(?:over|above|more than|(?<!>)>(?!=))\s*(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:usd|dollars?)\b)",
+        ),
+    ]
+    for op, pat in usd_patterns:
+        for m in re.finditer(pat, norm_full):
+            raw_num = m.group(1) or m.group(2)
+            if raw_num:
+                amount = _parse_number(raw_num)
+                hard.append(f"price {op} {_format_numeric_value(amount)} USD")
+
+    # 3. Runtime / duration constraints (Vietnamese + English)
+    unit_map = {
+        "minute": "minutes",
+        "minutes": "minutes",
+        "min": "minutes",
+        "mins": "minutes",
+        "phut": "minutes",
+        "hour": "hours",
+        "hours": "hours",
+        "hr": "hours",
+        "hrs": "hours",
+        "gio": "hours",
+    }
+    runtime_patterns = [
+        (
+            "<=",
+            r"(?:<=|at most|up to|khong qua|toi da)\s*(\d+(?:[.,]\d+)?)\s*(minutes?|mins?|hours?|hrs?|phut|gio)\b",
+        ),
+        (
+            "<",
+            r"(?:under|below|less than|duoi|(?<!<)<(?!=))\s*(\d+(?:[.,]\d+)?)\s*(minutes?|mins?|hours?|hrs?|phut|gio)\b",
+        ),
+    ]
+    for op, pat in runtime_patterns:
+        for m in re.finditer(pat, norm_full):
+            val = _parse_number(m.group(1))
+            unit = unit_map[m.group(2)]
+            hard.append(f"runtime {op} {_format_numeric_value(val)} {unit}")
+
+    # 4. Weight constraints (Vietnamese + English)
+    weight_patterns = [
+        ("<=", r"(?:<=|at most|up to|khong qua|toi da)\s*(\d+(?:[.,]\d+)?)\s*(kg|grams?|g)\b"),
+        ("<", r"(?:under|below|duoi|(?<!<)<(?!=))\s*(\d+(?:[.,]\d+)?)\s*(kg|grams?|g)\b"),
+    ]
+    for op, pat in weight_patterns:
+        for m in re.finditer(pat, norm_full):
+            val = _parse_number(m.group(1))
+            unit = "g" if m.group(2).startswith("g") else "kg"
+            hard.append(f"weight {op} {_format_numeric_value(val)}{unit}")
+
+    # 5. Clause-level soft preferences vs hard exclusions (preserving original text/diacritics)
+    clauses = [c.strip() for c in re.split(r"[,;.\n]+", query) if c.strip()]
+    for clause in clauses:
+        ncl = _strip_vietnamese_diacritics(clause)
+        hardness = _classify_constraint_hardness(clause)
+
+        if hardness == "soft_positive":
+            soft_pos.append(clause)
+            continue
+        if hardness == "soft_negative":
+            soft_neg.append(clause)
+            continue
+
+        # Strict Vietnamese exclusion clauses (only when not soft-hedged)
+        if re.search(
+            r"\b(?:khong lay|khong dung|khong mua|khong chon|tuyet doi khong|khong nhan)\b",
+            ncl,
+        ):
+            hard.append(clause)
+            continue
+
+        # Strict English exclusion phrases (only when not soft-hedged)
+        for m in re.finditer(r"\bno\s+[a-zA-Z0-9\s-]{2,30}", clause, flags=re.IGNORECASE):
+            phrase = m.group(0).strip().rstrip(".,;!")
+            if _classify_constraint_hardness(phrase) == "hard":
+                hard.append(phrase)
+
+    return _dedupe_strings(hard), _dedupe_strings(soft_pos), _dedupe_strings(soft_neg)
+
+
+def _tokenize_content_words(text: str) -> set[str]:
+    norm = _strip_vietnamese_diacritics(text)
+    stopwords = {
+        "the", "and", "for", "with", "that", "this", "from", "need", "want", "looking",
+        "recommend", "suggest", "ideally", "under", "below", "about", "something", "into",
+        "budget", "price", "no", "not", "only", "tim", "cho", "toi", "mot", "duoi",
+        "khong", "qua", "trieu", "vnd", "usd", "can", "mua", "xem", "co", "cua",
+    }
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", norm)
+        if len(tok) > 2 and tok not in stopwords and not tok.isdigit()
+    }
+
+
+def _filter_stored_constraints_for_context(
+    stored_constraints: Sequence[str],
+    query: str,
+    query_hard_constraints: Sequence[str],
+    behavior_tags: Sequence[str],
+    recent_items: Sequence[dict[str, Any]],
+) -> tuple[list[str], list[str]]:
+    """Conservatively filter historical stored constraints for safe fallback mode.
+
+    Rules:
+    - Drop any stored constraint whose dimension (budget, runtime, weight) conflicts
+      with an explicit constraint in the current query.
+    - Only retain non-conflicting stored constraints when there is lexical/context
+      evidence that the current query overlaps with the constraint or user's history.
+    - When in doubt (cross-category query with no overlap), withhold stored constraints
+      rather than injecting irrelevant historical filters.
+    """
+    has_query_budget = any(_is_budget_constraint(c) for c in query_hard_constraints)
+    has_query_runtime = any(_is_runtime_constraint(c) for c in query_hard_constraints)
+    has_query_weight = any(_is_weight_constraint(c) for c in query_hard_constraints)
+
+    query_tokens = _tokenize_content_words(query)
+    history_tokens: set[str] = set()
+    for tag in behavior_tags:
+        history_tokens |= _tokenize_content_words(str(tag))
+    for item in recent_items:
+        history_tokens |= _tokenize_content_words(str(item.get("item_name", "")))
+        for tag in item.get("item_tags", []):
+            history_tokens |= _tokenize_content_words(str(tag))
+
+    # Minimal bilingual equivalence cues for common movie/peripheral/home domains
+    norm_query = _strip_vietnamese_diacritics(query)
+    domain_equivalents = {
+        "movie": ({"movie", "film", "cinema", "watch", "documentary", "series"}, ("xem phim", "phim ")),
+        "peripheral": (
+            {"keyboard", "mouse", "headset", "headphone", "headphones", "peripheral", "peripherals", "chuot"},
+            ("ban phim", "tai nghe"),
+        ),
+        "home": ({"kitchen", "kitchenware", "home", "bedding", "ceramic", "bamboo"}, ("nha bep", "do gia dung")),
+    }
+    history_in_query_domain = bool(query_tokens & history_tokens)
+    if not history_in_query_domain:
+        for vocab, phrases in domain_equivalents.values():
+            query_matches = bool(query_tokens & vocab) or any(p in norm_query for p in phrases)
+            history_matches = bool(history_tokens & vocab)
+            if query_matches and history_matches:
+                history_in_query_domain = True
+                break
+
+    retained: list[str] = []
+    dropped: list[str] = []
+
+    for constraint in stored_constraints:
+        if has_query_budget and _is_budget_constraint(constraint):
+            dropped.append(f"{constraint} (overridden by current query budget)")
+            continue
+        if has_query_runtime and _is_runtime_constraint(constraint):
+            dropped.append(f"{constraint} (overridden by current query runtime)")
+            continue
+        if has_query_weight and _is_weight_constraint(constraint):
+            dropped.append(f"{constraint} (overridden by current query weight)")
+            continue
+
+        c_tokens = _tokenize_content_words(constraint)
+        if (query_tokens & c_tokens) or history_in_query_domain:
+            retained.append(constraint)
+        else:
+            dropped.append(f"{constraint} (not relevant to current query context)")
+
+    return _dedupe_strings(retained), dropped
+
+
+def _post_validate_constraints(
+    llm_output: LLMSynthesisOutput,
+    stored_constraints: Sequence[str],
+    query: str,
+    use_history: bool,
+    trace: list[str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Apply Phase 1 business guards on validated LLM synthesis output.
+
+    - Separates any soft-hedged items out of `hard_constraints` into soft/negative preferences.
+    - Ensures explicit current query budget/runtime/weight constraints override conflicting
+      stored historical constraints without converting currencies.
+    - Never blindly appends all `stored_constraints`.
+    """
+    query_hard, _, _ = _extract_query_signals(query)
+    has_query_budget = any(_is_budget_constraint(c) for c in query_hard)
+    has_query_runtime = any(_is_runtime_constraint(c) for c in query_hard)
+    has_query_weight = any(_is_weight_constraint(c) for c in query_hard)
+
+    stored_lower = {c.strip().lower() for c in stored_constraints if c.strip()}
+    candidates = list(llm_output.hard_constraints)
+    if use_history:
+        for rc in llm_output.retained_stored_constraints:
+            if rc.strip().lower() in stored_lower:
+                candidates.append(rc)
+
+    clean_hard: list[str] = []
+    demoted_soft_pos: list[str] = []
+    demoted_soft_neg: list[str] = []
+
+    for item in _dedupe_strings(candidates):
+        item_lower = item.lower()
+
+        # Respect use_history=False strictly
+        if not use_history and item_lower in stored_lower:
+            trace.append(
+                f"[Constraint Guard] Removed historical constraint '{item}' because use_history=False."
+            )
+            continue
+
+        # Demote soft/hedged phrases out of hard_constraints (Vietnamese & English)
+        hardness = _classify_constraint_hardness(item)
+        if hardness == "soft_positive":
+            demoted_soft_pos.append(item)
+            trace.append(
+                f"[Hard/Soft Guard] Demoted soft preference '{item}' from hard_constraints to short_term_preferences."
+            )
+            continue
+        if hardness == "soft_negative":
+            demoted_soft_neg.append(item)
+            trace.append(
+                f"[Hard/Soft Guard] Demoted soft avoidance '{item}' from hard_constraints to negative_preferences."
+            )
+            continue
+
+        # Drop stored constraints that conflict with explicit current query constraints
+        if item_lower in stored_lower:
+            if has_query_budget and _is_budget_constraint(item):
+                trace.append(
+                    f"[Constraint Conflict Guard] Dropped historical budget constraint '{item}' (overridden by query)."
+                )
+                continue
+            if has_query_runtime and _is_runtime_constraint(item):
+                trace.append(
+                    f"[Constraint Conflict Guard] Dropped historical runtime constraint '{item}' (overridden by query)."
+                )
+                continue
+            if has_query_weight and _is_weight_constraint(item):
+                trace.append(
+                    f"[Constraint Conflict Guard] Dropped historical weight constraint '{item}' (overridden by query)."
+                )
+                continue
+
+        clean_hard.append(item)
+
+    if llm_output.dropped_stored_constraints:
+        trace.append(
+            f"[Context Filter] LLM dropped historical constraints: {llm_output.dropped_stored_constraints}."
+        )
+
+    return _dedupe_strings(clean_hard), _dedupe_strings(demoted_soft_pos), _dedupe_strings(demoted_soft_neg)
+
+
+def _build_safe_fallback_synthesis(
+    req: UserAgentRequest,
+    *,
+    is_cold_start: bool,
+    behavior_data: dict[str, Any],
+    stored_constraints: Sequence[str],
+    stated_liked: Sequence[str],
+    stated_disliked: Sequence[str],
+    trace: list[str],
+) -> LLMSynthesisOutput:
+    """Build a strictly evidence-based fallback synthesis when LLM output is missing or invalid.
+
+    Never copies raw error messages into preferences and never blindly merges all stored constraints.
+    """
+    query_hard, query_soft_pos, query_soft_neg = _extract_query_signals(req.query)
+    top_pos_tags = _as_string_list(behavior_data.get("top_positive_tags")) if req.use_history else []
+    top_neg_tags = _as_string_list(behavior_data.get("top_negative_tags")) if req.use_history else []
+    recent_items = behavior_data.get("recent_interactions") or []
+
+    retained_stored: list[str] = []
+    dropped_stored: list[str] = []
+    if req.use_history and stored_constraints:
+        retained_stored, dropped_stored = _filter_stored_constraints_for_context(
+            stored_constraints=stored_constraints,
+            query=req.query,
+            query_hard_constraints=query_hard,
+            behavior_tags=[*top_pos_tags, *stated_liked],
+            recent_items=recent_items,
+        )
+        if dropped_stored:
+            trace.append(
+                f"[Fallback Context Filter] Withheld historical constraints: {dropped_stored}."
+            )
+
+    query_tokens = list(_tokenize_content_words(req.query))[:6]
+    short_term = _dedupe_strings([*query_soft_pos, *query_tokens])
+    long_term = _dedupe_strings([*top_pos_tags, *stated_liked]) if req.use_history else []
+    negative = _dedupe_strings(
+        [*query_soft_neg, *(top_neg_tags + list(stated_disliked) if req.use_history else [])]
+    )
+    hard_constraints = _dedupe_strings([*query_hard, *retained_stored])
+    top_keywords = _dedupe_strings([*query_tokens, *(top_pos_tags[:4] if req.use_history else [])])[:10]
+
+    mode_label = "Cold-start" if is_cold_start else "Warm"
+    summary = (
+        f"[Deterministic Fallback] {mode_label} user '{req.user_id}' "
+        f"with current query: '{req.query}'."
+    )
+
+    return LLMSynthesisOutput(
+        profile_summary=summary,
+        long_term_preferences=long_term,
+        short_term_preferences=short_term,
+        negative_preferences=negative,
+        hard_constraints=hard_constraints,
+        retained_stored_constraints=retained_stored,
+        dropped_stored_constraints=dropped_stored,
+        top_keywords=top_keywords,
+        reasoning_summary="Built safe evidence-based fallback synthesis with context-aware constraint filtering.",
+    )
 
 
 class OfflineDemoLLM:
@@ -163,45 +669,26 @@ class OfflineDemoLLM:
             return AIMessage(content="", tool_calls=calls)
 
         behavior = tool_results.get("analyze_user_behavior_and_vector", {})
+        profile = tool_results.get("get_user_profile", {})
         pos_tags = behavior.get("top_positive_tags", [])
         neg_tags = behavior.get("top_negative_tags", [])
+        stored_constraints = _as_string_list(profile.get("constraints")) if use_history else []
+        recent_items = behavior.get("recent_interactions") or []
 
-        stopwords = {
-            "the",
-            "and",
-            "for",
-            "with",
-            "that",
-            "this",
-            "from",
-            "need",
-            "want",
-            "looking",
-            "recommend",
-            "suggest",
-            "ideally",
-            "under",
-            "about",
-            "something",
-            "movie",
-            "product",
-        }
-        short_terms = [
-            tok.lower()
-            for tok in re.findall(r"[a-zA-Z0-9-]+", query)
-            if len(tok) > 2 and tok.lower() not in stopwords
-        ][:6]
+        query_hard, query_soft_pos, query_soft_neg = _extract_query_signals(query)
+        retained_stored: list[str] = []
+        dropped_stored: list[str] = []
+        if use_history and stored_constraints:
+            retained_stored, dropped_stored = _filter_stored_constraints_for_context(
+                stored_constraints=stored_constraints,
+                query=query,
+                query_hard_constraints=query_hard,
+                behavior_tags=pos_tags,
+                recent_items=recent_items,
+            )
 
-        query_constraints: list[str] = []
-        for pattern in (
-            r"(?:under|<=|below)\s*\$?\d+(?:\s*(?:usd|minutes|hours|mins))?",
-            r"no\s+[a-zA-Z0-9\s-]{2,25}",
-            r"nothing\s+[a-zA-Z0-9\s-]{2,25}",
-        ):
-            for match in re.findall(pattern, query, flags=re.IGNORECASE):
-                cleaned = match.strip().rstrip(".,;!")
-                if cleaned and cleaned not in query_constraints:
-                    query_constraints.append(cleaned)
+        query_tokens = list(_tokenize_content_words(query))[:6]
+        short_terms = _dedupe_strings([*query_soft_pos, *query_tokens])
 
         summary = (
             f"[Offline Demo Synthesis] {'Cold-start' if is_cold else 'Warm'} user '{user_id}' "
@@ -211,15 +698,17 @@ class OfflineDemoLLM:
             "profile_summary": summary,
             "long_term_preferences": pos_tags[:6] if use_history else [],
             "short_term_preferences": short_terms,
-            "negative_preferences": neg_tags[:6] if use_history else [],
-            "hard_constraints": query_constraints,
-            "top_keywords": (pos_tags[:4] if use_history else []) + short_terms[:4],
+            "negative_preferences": _dedupe_strings([*query_soft_neg, *(pos_tags[:0] if not use_history else neg_tags[:6])]),
+            "hard_constraints": _dedupe_strings([*query_hard, *retained_stored]),
+            "retained_stored_constraints": retained_stored,
+            "dropped_stored_constraints": dropped_stored,
+            "top_keywords": _dedupe_strings([*query_tokens, *(pos_tags[:4] if use_history else [])])[:10],
             "reasoning_summary": (
                 f"Combined cold-start check ({is_cold}), TF-IDF time-decay profile, "
-                f"episodic memory, and query intent extraction."
+                f"context-aware constraint filtering, and query intent extraction."
             ),
         }
-        return AIMessage(content=json.dumps(payload))
+        return AIMessage(content=json.dumps(payload, ensure_ascii=False))
 
 
 def resolve_candidate_models(
@@ -805,8 +1294,6 @@ def build_user_agent_graph(
                     )
                 break
 
-        llm_data = _extract_json_object(last_ai_content)
-
         # Authoritative cold-start check
         cold_check = tool_outputs.get("handle_cold_start_check")
         if isinstance(cold_check, dict) and "is_cold_start" in cold_check:
@@ -819,9 +1306,9 @@ def build_user_agent_graph(
                 f"interactions={interaction_count}, is_cold_start={is_cold_start}."
             )
 
-        # Profile data (only merged when use_history=True or explicitly fetched)
+        # Profile data (only merged when use_history=True; stored constraints still read for leak guard)
         profile_data = tool_outputs.get("get_user_profile") or {}
-        if req.use_history and not profile_data:
+        if not profile_data:
             stored_user = store.get_user(req.user_id)
             if stored_user:
                 profile_data = stored_user
@@ -829,9 +1316,8 @@ def build_user_agent_graph(
         stated_liked, stated_disliked = (
             _extract_profile_stated_preferences(profile_data) if req.use_history else ([], [])
         )
-        stored_constraints = (
-            _as_string_list(profile_data.get("constraints")) if req.use_history else []
-        )
+        known_stored_constraints = _as_string_list(profile_data.get("constraints"))
+        stored_constraints = known_stored_constraints if req.use_history else []
 
         # Deterministic Content-Based vector & tags
         behavior_data = tool_outputs.get("analyze_user_behavior_and_vector") or {}
@@ -864,35 +1350,69 @@ def build_user_agent_graph(
         else:
             episodic_notes = []
 
-        # Merge LLM semantic reasoning with deterministic signals
-        llm_long_term = _as_string_list(llm_data.get("long_term_preferences"))
-        llm_short_term = _as_string_list(llm_data.get("short_term_preferences"))
-        llm_negative = _as_string_list(llm_data.get("negative_preferences"))
-        llm_constraints = _as_string_list(llm_data.get("hard_constraints"))
-        llm_keywords = _as_string_list(llm_data.get("top_keywords"))
-
-        if req.use_history:
-            long_term_preferences = _dedupe_strings([*llm_long_term, *top_pos_tags, *stated_liked])
-            negative_preferences = _dedupe_strings([*llm_negative, *top_neg_tags, *stated_disliked])
-            hard_constraints = _dedupe_strings([*stored_constraints, *llm_constraints])
+        # Validate LLM JSON synthesis with strict internal Pydantic schema
+        raw_llm_data = _extract_json_object(last_ai_content)
+        validated_llm: Optional[LLMSynthesisOutput] = None
+        if raw_llm_data:
+            try:
+                validated_llm = LLMSynthesisOutput.model_validate(raw_llm_data)
+            except ValidationError as exc:
+                err_summary = "; ".join(
+                    f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:3]
+                )
+                trace.append(
+                    f"[Validation Error] LLM output failed LLMSynthesisOutput schema validation "
+                    f"({err_summary}). Falling back safely to deterministic synthesis."
+                )
         else:
-            long_term_preferences = []
-            negative_preferences = _dedupe_strings(llm_negative)
-            hard_constraints = _dedupe_strings(llm_constraints)
-
-        short_term_preferences = _dedupe_strings(llm_short_term)
-        top_keywords = _dedupe_strings([*llm_keywords, *behavior_keywords, *short_term_preferences])[:12]
-
-        profile_summary = str(llm_data.get("profile_summary", "")).strip()
-        if not profile_summary:
-            mode_label = "Cold-start user" if is_cold_start else "Warm user"
-            pref_preview = ", ".join(long_term_preferences[:4]) or "no established history yet"
-            profile_summary = (
-                f"{mode_label} ({req.user_id}) with current query: '{req.query}'. "
-                f"Key preferences: {pref_preview}."
+            trace.append(
+                "[Validation Error] LLM did not return a valid JSON object. "
+                "Falling back safely to deterministic synthesis."
             )
 
-        reasoning_summary = str(llm_data.get("reasoning_summary", "")).strip()
+        if validated_llm is None:
+            validated_llm = _build_safe_fallback_synthesis(
+                req,
+                is_cold_start=is_cold_start,
+                behavior_data=behavior_data,
+                stored_constraints=stored_constraints,
+                stated_liked=stated_liked,
+                stated_disliked=stated_disliked,
+                trace=trace,
+            )
+
+        # Post-validate constraints: separate soft preferences and resolve historical conflicts
+        hard_constraints, demoted_soft_pos, demoted_soft_neg = _post_validate_constraints(
+            llm_output=validated_llm,
+            stored_constraints=known_stored_constraints,
+            query=req.query,
+            use_history=req.use_history,
+            trace=trace,
+        )
+
+        if req.use_history:
+            long_term_preferences = _dedupe_strings(
+                [*validated_llm.long_term_preferences, *top_pos_tags, *stated_liked]
+            )
+            negative_preferences = _dedupe_strings(
+                [*validated_llm.negative_preferences, *demoted_soft_neg, *top_neg_tags, *stated_disliked]
+            )
+        else:
+            long_term_preferences = []
+            negative_preferences = _dedupe_strings(
+                [*validated_llm.negative_preferences, *demoted_soft_neg]
+            )
+
+        short_term_preferences = _dedupe_strings(
+            [*validated_llm.short_term_preferences, *demoted_soft_pos]
+        )
+        top_keywords = _dedupe_strings(
+            [*validated_llm.top_keywords, *behavior_keywords, *short_term_preferences]
+        )[:12]
+
+        profile_summary = validated_llm.profile_summary
+
+        reasoning_summary = validated_llm.reasoning_summary
         if reasoning_summary:
             trace.append(f"[Synthesis] {reasoning_summary}")
 
