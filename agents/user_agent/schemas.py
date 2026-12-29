@@ -75,6 +75,13 @@ class UserAgentResponse(BaseModel):
         default_factory=dict,
         description="Time-decayed weighted TF-IDF user profile vector (term -> weight).",
     )
+    vector_space_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional identifier of the shared TF-IDF vector space artifact when projected "
+            "via SharedTfidfVectorAdapter; None when using the standalone local TF-IDF space."
+        ),
+    )
     top_keywords: list[str] = Field(
         default_factory=list,
         description="Highest-priority descriptive keywords for downstream retrieval/ranking.",

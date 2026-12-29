@@ -12,6 +12,7 @@ Modular components:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Annotated, Any, Optional, Sequence, TypedDict
 
@@ -72,6 +73,7 @@ from agents.user_agent.schemas import (
 )
 from agents.user_agent.tools import create_user_agent_tools
 from agents.user_agent.tracer import UserAgentTracer
+from agents.user_agent.vector_adapter import SharedTfidfVectorAdapter
 
 _HARD_STOP_REASONS = frozenset(
     {
@@ -142,6 +144,7 @@ def build_user_agent_graph(
     trace_dir: Optional[str | Path] = None,
     echo_trace: bool = False,
     tools: Optional[Sequence[BaseTool]] = None,
+    vector_space_artifact_path: Optional[str | Path] = None,
 ):
     """Compile the LangGraph StateGraph for the Hybrid User Agent."""
     store = kb if kb is not None else get_default_kb()
@@ -151,6 +154,16 @@ def build_user_agent_graph(
     exec_policy = policy or ExecutionPolicy(max_steps=max_steps)
     tracer = UserAgentTracer(trace_dir=trace_dir, echo_trace=echo_trace)
     llm_router = router or ResilientLLMRouter(explicit_llm=llm, retry_delays=retry_delays)
+    resolved_artifact = (
+        vector_space_artifact_path
+        if vector_space_artifact_path is not None
+        else (os.getenv("USER_AGENT_VECTOR_SPACE_ARTIFACT", "").strip() or None)
+    )
+    vector_adapter: Optional[SharedTfidfVectorAdapter] = (
+        SharedTfidfVectorAdapter.from_artifact_file(resolved_artifact)
+        if resolved_artifact is not None
+        else None
+    )
 
     def agent_decision_node(state: UserAgentState) -> dict[str, Any]:
         trace = list(state.get("reasoning_trace", []))
@@ -312,11 +325,21 @@ def build_user_agent_graph(
 
         # Deterministic Content-Based vector & tags
         behavior_data = tool_outputs.get("analyze_user_behavior_and_vector") or {}
+        vector_space_id: Optional[str] = None
         if req.use_history:
             if (not behavior_data or behavior_data.get("ok") is False) and not is_cold_start:
                 behavior_data = build_user_content_profile(store.get_interactions(req.user_id)).to_dict()
                 trace.append("[Safety Guard] Computed deterministic Content-Based TF-IDF + Time-Decay vector.")
-            user_vector = {str(k): float(v) for k, v in (behavior_data.get("user_vector") or {}).items()}
+            if vector_adapter is not None:
+                interactions_for_proj = store.get_interactions(req.user_id)
+                user_vector = vector_adapter.project_user_profile(interactions_for_proj)
+                vector_space_id = vector_adapter.vector_space_id
+                trace.append(
+                    f"[Vector Adapter] Projected user_vector into shared space '{vector_space_id}' "
+                    f"({len(user_vector)} non-zero dims)."
+                )
+            else:
+                user_vector = {str(k): float(v) for k, v in (behavior_data.get("user_vector") or {}).items()}
             top_pos_tags = _as_string_list(behavior_data.get("top_positive_tags"))
             top_neg_tags = _as_string_list(behavior_data.get("top_negative_tags"))
             behavior_keywords = _as_string_list(behavior_data.get("top_keywords"))
@@ -400,6 +423,7 @@ def build_user_agent_graph(
             negative_preferences=negative,
             hard_constraints=hard_constraints,
             user_vector=user_vector,
+            vector_space_id=vector_space_id,
             top_keywords=top_keywords,
             episodic_notes=episodic_notes,
             reasoning_trace=trace,
@@ -452,6 +476,7 @@ def run_user_agent(
     trace_dir: Optional[str | Path] = None,
     echo_trace: bool = False,
     tools: Optional[Sequence[BaseTool]] = None,
+    vector_space_artifact_path: Optional[str | Path] = None,
 ) -> UserAgentResponse:
     """Primary entry point for the Manager Agent to invoke the Hybrid User Agent."""
     compiled_graph = build_user_agent_graph(
@@ -464,6 +489,7 @@ def run_user_agent(
         trace_dir=trace_dir,
         echo_trace=echo_trace,
         tools=tools,
+        vector_space_artifact_path=vector_space_artifact_path,
     )
 
     user_prompt = (

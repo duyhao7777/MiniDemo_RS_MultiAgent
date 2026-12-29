@@ -38,6 +38,7 @@ from agents.user_agent.tools import (
     retrieve_episodic_memory,
 )
 from agents.user_agent.tracer import UserAgentTracer
+from agents.user_agent.vector_adapter import SharedTfidfVectorAdapter
 
 __all__ = [
     "COLD_START_MIN_INTERACTIONS",
@@ -53,6 +54,7 @@ __all__ = [
     "LocalHashingEmbeddingFunction",
     "OfflineDemoLLM",
     "ResilientLLMRouter",
+    "SharedTfidfVectorAdapter",
     "TerminationReason",
     "USER_AGENT_TOOLS",
     "UserAgentRequest",
