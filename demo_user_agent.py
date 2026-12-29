@@ -42,6 +42,8 @@ def _print_banner(title: str) -> None:
 def _print_response(resp: UserAgentResponse) -> None:
     _print_banner(f"UserAgentResponse | user_id={resp.user_id} | request_id={resp.request_id}")
     print(f"Cold-Start Status      : {resp.is_cold_start}")
+    print(f"Termination Reason     : {resp.termination_reason}")
+    print(f"Token Usage            : {resp.token_usage}")
     print(f"Profile Summary        : {resp.profile_summary}")
     print(f"Long-Term Preferences  : {resp.long_term_preferences}")
     print(f"Short-Term Preferences : {resp.short_term_preferences}")

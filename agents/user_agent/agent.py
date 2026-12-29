@@ -29,6 +29,7 @@ from agents.user_agent.constraints import (  # noqa: F401
     _as_string_list,
     _build_safe_fallback_synthesis,
     _classify_constraint_hardness,
+    _dedupe_normalized_keywords,
     _dedupe_strings,
     _extract_json_object,
     _extract_profile_stated_preferences,
@@ -36,6 +37,7 @@ from agents.user_agent.constraints import (  # noqa: F401
     _filter_stored_constraints_for_context,
     _format_numeric_value,
     _is_budget_constraint,
+    _is_history_relevant_to_query,
     _is_runtime_constraint,
     _is_weight_constraint,
     _parse_number,
@@ -365,7 +367,25 @@ def build_user_agent_graph(
             [*validated_llm.negative_preferences, *demoted_neg, *(top_neg_tags + stated_disliked if req.use_history else [])]
         )
         short_term = _dedupe_strings([*validated_llm.short_term_preferences, *demoted_pos])
-        top_keywords = _dedupe_strings([*validated_llm.top_keywords, *behavior_keywords, *short_term])[:12]
+        history_relevant = req.use_history and _is_history_relevant_to_query(
+            req.query,
+            [*top_pos_tags, *stated_liked],
+            behavior_data.get("recent_interactions") or [],
+        )
+        if history_relevant:
+            top_keywords = _dedupe_normalized_keywords(
+                [*validated_llm.top_keywords, *behavior_keywords, *short_term]
+            )[:12]
+        else:
+            if req.use_history and behavior_keywords:
+                trace.append(
+                    "[Keyword Guard] Omitted historical behavior_keywords because query switched category."
+                )
+            beh_lower = {_strip_vietnamese_diacritics(k) for k in behavior_keywords}
+            filtered_llm_kw = [
+                k for k in validated_llm.top_keywords if _strip_vietnamese_diacritics(k) not in beh_lower
+            ]
+            top_keywords = _dedupe_normalized_keywords([*filtered_llm_kw, *short_term])[:12]
 
         if validated_llm.reasoning_summary:
             trace.append(f"[Synthesis] {validated_llm.reasoning_summary}")

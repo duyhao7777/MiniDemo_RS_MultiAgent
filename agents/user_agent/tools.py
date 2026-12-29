@@ -86,9 +86,15 @@ def _impl_retrieve_episodic_memory(
     query: str,
     kb: Optional[UserKnowledgeBase] = None,
     top_k: int = 5,
+    max_distance: Optional[float] = None,
 ) -> dict[str, Any]:
     store = _resolve_kb(kb)
-    results = store.query_episodic_memory(user_id=user_id, query=query, top_k=top_k)
+    results = store.query_episodic_memory(
+        user_id=user_id,
+        query=query,
+        top_k=top_k,
+        max_distance=max_distance,
+    )
     return sanitize_tool_output_for_llm(
         "retrieve_episodic_memory",
         {

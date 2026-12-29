@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Sequence
@@ -33,6 +35,56 @@ from agents.user_agent.schemas import FeedbackEvent
 DEFAULT_DB_PATH = Path("data/user_knowledge_base.db")
 DEFAULT_CHROMA_PATH = Path("data/chroma_episodic_memory")
 EPISODIC_COLLECTION_NAME = "user_episodic_memory"
+DEFAULT_FEEDBACK_DEDUP_WINDOW_SECONDS = 300.0
+
+_EPISODIC_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "need", "want", "looking",
+        "recommend", "suggest", "ideally", "under", "below", "about", "something", "into",
+        "user", "mentioned", "preferring", "returned", "because", "when", "their", "they",
+        "budget", "price", "no", "not", "only", "tim", "cho", "toi", "mot", "duoi",
+        "khong", "qua", "trieu", "vnd", "usd", "can", "mua", "xem", "co", "cua", "cho",
+    }
+)
+
+
+def _normalize_for_overlap(text: str) -> set[str]:
+    replaced = str(text).replace("đ", "d").replace("Đ", "D")
+    decomposed = unicodedata.normalize("NFD", replaced)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").lower()
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", stripped)
+        if len(tok) > 2 and tok not in _EPISODIC_STOPWORDS and not tok.isdigit()
+    }
+
+
+def _has_lexical_relevance(query: str, note: str) -> bool:
+    """Return True if query and note share a meaningful content token or common 4-char stem."""
+    q_tokens = _normalize_for_overlap(query)
+    n_tokens = _normalize_for_overlap(note)
+    if not q_tokens or not n_tokens:
+        return False
+    if q_tokens & n_tokens:
+        return True
+    # Match simple word stems (e.g. "working" <-> "work", "accessories" <-> "accessory")
+    for qt in q_tokens:
+        if len(qt) < 4:
+            continue
+        for nt in n_tokens:
+            if len(nt) >= 4 and (qt.startswith(nt[:4]) and nt.startswith(qt[:4])):
+                return True
+    return False
+
+
+def _parse_iso_utc(raw: str) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 class LocalHashingEmbeddingFunction(EmbeddingFunction[Documents]):
@@ -184,6 +236,18 @@ class UserKnowledgeBase:
                 ON interactions (user_id, timestamp DESC)
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS feedback_events (
+                    user_id TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    interaction_id INTEGER,
+                    note_id TEXT NOT NULL DEFAULT '',
+                    timestamp TEXT NOT NULL,
+                    PRIMARY KEY (user_id, event_id)
+                )
+                """
+            )
             conn.commit()
 
     def _init_chroma(self) -> None:
@@ -209,6 +273,7 @@ class UserKnowledgeBase:
     def reset(self) -> None:
         """Clear all rows in SQLite and recreate the ChromaDB episodic collection."""
         with self._connect() as conn:
+            conn.execute("DELETE FROM feedback_events")
             conn.execute("DELETE FROM interactions")
             conn.execute("DELETE FROM users")
             conn.commit()
@@ -410,8 +475,19 @@ class UserKnowledgeBase:
         user_id: str,
         query: str,
         top_k: int = 5,
+        max_distance: Optional[float] = None,
     ) -> list[dict[str, Any]]:
-        """Retrieve semantically relevant episodic notes for a specific user."""
+        """Retrieve semantically relevant episodic notes for a specific user.
+
+        Args:
+            user_id: Target user identifier.
+            query: Current query text used for semantic similarity lookup.
+            top_k: Maximum number of notes to return.
+            max_distance: Optional upper bound on ChromaDB distance (smaller is closer).
+                When using the offline `LocalHashingEmbeddingFunction` and no explicit
+                `max_distance` is given, a lexical/stem relevance check is also applied
+                so unrelated cross-domain/cross-language notes are filtered out.
+        """
         user_records = self._collection.get(where={"user_id": str(user_id)})
         existing_ids = user_records.get("ids") or []
         if not existing_ids:
@@ -439,21 +515,31 @@ class UserKnowledgeBase:
             query_texts=[cleaned_query],
             n_results=n_results,
             where={"user_id": str(user_id)},
+            include=["documents", "metadatas", "distances"],
         )
 
         ids = (result.get("ids") or [[]])[0]
         docs = (result.get("documents") or [[]])[0]
         metas = (result.get("metadatas") or [[]])[0]
         distances = (result.get("distances") or [[]])[0]
+        using_hashing_ef = isinstance(self._embedding_function, LocalHashingEmbeddingFunction)
 
         items: list[dict[str, Any]] = []
         for idx, doc_id in enumerate(ids):
+            note_text = docs[idx] if idx < len(docs) else ""
+            raw_dist = float(distances[idx]) if idx < len(distances) else None
+
+            if max_distance is not None and raw_dist is not None and raw_dist > float(max_distance):
+                continue
+            if using_hashing_ef and max_distance is None and not _has_lexical_relevance(cleaned_query, note_text):
+                continue
+
             items.append(
                 {
                     "id": doc_id,
-                    "note": docs[idx] if idx < len(docs) else "",
+                    "note": note_text,
                     "metadata": metas[idx] if idx < len(metas) else {},
-                    "distance": round(float(distances[idx]), 4) if idx < len(distances) else None,
+                    "distance": round(raw_dist, 4) if raw_dist is not None else None,
                 }
             )
         return items
@@ -466,17 +552,23 @@ class UserKnowledgeBase:
         self,
         event: FeedbackEvent,
         timestamp: Optional[str] = None,
+        dedup_window_seconds: float = DEFAULT_FEEDBACK_DEDUP_WINDOW_SECONDS,
     ) -> dict[str, Any]:
-        """Atomically persist a FeedbackEvent across both SQLite and ChromaDB.
+        """Atomically persist a FeedbackEvent across both SQLite and ChromaDB (idempotent).
 
-        Updates:
-            1. SQLite `users`: ensures user exists and appends `new_constraint` (deduplicated).
-            2. SQLite `interactions`: inserts a new interaction row with `action='feedback'`.
-            3. ChromaDB: stores an episodic memory note summarizing the feedback.
+        Deduplication rules:
+            1. If `event.event_id` is provided and already recorded for `event.user_id`,
+               skips inserting into both SQLite `interactions` and ChromaDB and returns
+               `{"status": "deduplicated", "deduplicated": True, ...}`.
+            2. Otherwise, if the latest `action='feedback'` row for `(user_id, item_id)`
+               has identical `(score, feedback_text)` within `dedup_window_seconds`, skips
+               inserting duplicates and returns `{"status": "deduplicated", "deduplicated": True, ...}`.
+            3. Feedback with a different score or review text is always recorded normally.
         """
         ts = timestamp or _utc_now_iso()
+        event_id = event.event_id.strip() if event.event_id and event.event_id.strip() else None
 
-        # 1. Ensure user exists & update hard constraints if a new one was discovered
+        # 1. Ensure user exists & inspect existing constraints
         user_record = self.get_user(event.user_id)
         if user_record is None:
             user_record = self.upsert_user(
@@ -485,8 +577,64 @@ class UserKnowledgeBase:
                 preferences={},
                 constraints=[],
             )
-
         constraints: list[str] = list(user_record.get("constraints", []))
+
+        # 2. Check idempotency by explicit event_id
+        if event_id is not None:
+            with self._connect() as conn:
+                existing_evt = conn.execute(
+                    "SELECT interaction_id, note_id, timestamp FROM feedback_events WHERE user_id = ? AND event_id = ?",
+                    (event.user_id, event_id),
+                ).fetchone()
+            if existing_evt is not None:
+                return {
+                    "status": "deduplicated",
+                    "deduplicated": True,
+                    "user_id": event.user_id,
+                    "event_id": event_id,
+                    "interaction_id": existing_evt["interaction_id"],
+                    "note_id": existing_evt["note_id"],
+                    "constraint_added": False,
+                    "constraints": constraints,
+                    "timestamp": existing_evt["timestamp"],
+                }
+        else:
+            # 3. Check duplicate retry window on identical (user_id, item_id, action='feedback', score, feedback_text)
+            with self._connect() as conn:
+                latest_fb = conn.execute(
+                    """
+                    SELECT id, score, review_text, timestamp
+                    FROM interactions
+                    WHERE user_id = ? AND item_id = ? AND action = 'feedback'
+                    ORDER BY timestamp DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (event.user_id, event.item_id),
+                ).fetchone()
+            if latest_fb is not None:
+                same_score = abs(float(latest_fb["score"]) - float(event.score)) < 1e-9
+                same_text = str(latest_fb["review_text"] or "").strip() == str(event.feedback_text or "").strip()
+                prev_dt = _parse_iso_utc(str(latest_fb["timestamp"]))
+                curr_dt = _parse_iso_utc(ts)
+                within_window = (
+                    prev_dt is not None
+                    and curr_dt is not None
+                    and abs((curr_dt - prev_dt).total_seconds()) <= float(dedup_window_seconds)
+                )
+                if same_score and same_text and within_window:
+                    return {
+                        "status": "deduplicated",
+                        "deduplicated": True,
+                        "user_id": event.user_id,
+                        "event_id": None,
+                        "interaction_id": int(latest_fb["id"]),
+                        "note_id": "",
+                        "constraint_added": False,
+                        "constraints": constraints,
+                        "timestamp": str(latest_fb["timestamp"]),
+                    }
+
+        # 4. Update hard constraints if a new one was discovered
         constraint_added = False
         if event.new_constraint and event.new_constraint.strip():
             cleaned_constraint = event.new_constraint.strip()
@@ -501,7 +649,7 @@ class UserKnowledgeBase:
                     constraints=constraints,
                 )
 
-        # 2. Record interaction in SQLite
+        # 5. Record interaction in SQLite
         interaction_id = self.add_interaction(
             user_id=event.user_id,
             item_id=event.item_id,
@@ -513,7 +661,7 @@ class UserKnowledgeBase:
             timestamp=ts,
         )
 
-        # 3. Record episodic memory note in ChromaDB
+        # 6. Record episodic memory note in ChromaDB
         tags_str = ", ".join(event.item_tags) if event.item_tags else "none"
         note_parts = [
             f"Feedback on '{event.item_name}' (tags: {tags_str}, score: {event.score}/5.0)."
@@ -536,9 +684,23 @@ class UserKnowledgeBase:
             },
         )
 
+        # 7. Persist explicit event_id marker for future idempotent retries
+        if event_id is not None:
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO feedback_events (user_id, event_id, interaction_id, note_id, timestamp)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (event.user_id, event_id, interaction_id, note_id, ts),
+                )
+                conn.commit()
+
         return {
             "status": "recorded",
+            "deduplicated": False,
             "user_id": event.user_id,
+            "event_id": event_id,
             "interaction_id": interaction_id,
             "note_id": note_id,
             "constraint_added": constraint_added,

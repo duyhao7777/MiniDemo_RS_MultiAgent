@@ -143,6 +143,10 @@ class FeedbackEvent(BaseModel):
         default=None,
         description="Optional new hard constraint discovered from this feedback event.",
     )
+    event_id: Optional[str] = Field(
+        default=None,
+        description="Optional idempotency key for deduplicating retried feedback events.",
+    )
 
 
 

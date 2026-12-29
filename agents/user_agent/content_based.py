@@ -88,16 +88,25 @@ def _normalize_tags(raw_tags: Any) -> list[str]:
     return [str(t).strip() for t in raw_tags if str(t).strip()]
 
 
-def _build_item_document(item_name: str, item_tags: Sequence[str]) -> str:
-    """Represent an item by combining item_name and item_tags for TF-IDF vectorization."""
+def _build_item_document(
+    item_name: str,
+    item_tags: Sequence[str],
+    tag_boost: int = 1,
+) -> str:
+    """Represent an item by combining item_name and item_tags for TF-IDF vectorization.
+
+    When `tag_boost > 1`, each tag is repeated `tag_boost` times so semantic tags
+    receive higher TF weight than unique brand/model tokens in `item_name`.
+    Default `tag_boost = 1` preserves exact baseline TF-IDF weighting.
+    """
+    boost = max(1, int(tag_boost))
     parts: list[str] = []
     if item_name:
         parts.append(str(item_name).strip())
     for tag in item_tags:
         cleaned = str(tag).strip()
         if cleaned:
-            # Keep multi-word tags cohesive while also preserving individual words via item_name/tags.
-            parts.append(cleaned)
+            parts.extend([cleaned] * boost)
     return " ".join(parts)
 
 
@@ -111,12 +120,14 @@ class ContentBasedProfiler:
         top_k_tags: int = 8,
         top_k_keywords: int = 10,
         max_vector_features: int = 30,
+        tag_boost: int = 1,
     ) -> None:
         self.decay_lambda = float(decay_lambda)
         self.cold_start_threshold = int(cold_start_threshold)
         self.top_k_tags = int(top_k_tags)
         self.top_k_keywords = int(top_k_keywords)
         self.max_vector_features = int(max_vector_features)
+        self.tag_boost = max(1, int(tag_boost))
 
     def build_profile(
         self,
@@ -150,7 +161,7 @@ class ContentBasedProfiler:
             days_since = max(0.0, (now_utc - ts).total_seconds() / 86400.0)
             w_i = compute_time_decay_weight(score, days_since, self.decay_lambda)
 
-            documents.append(_build_item_document(item_name, tags))
+            documents.append(_build_item_document(item_name, tags, tag_boost=self.tag_boost))
             weights.append(w_i)
             parsed_tags_per_item.append(tags)
             weight_details.append(
@@ -286,6 +297,7 @@ def build_user_content_profile(
     cold_start_threshold: int = COLD_START_MIN_INTERACTIONS,
     top_k_tags: int = 8,
     top_k_keywords: int = 10,
+    tag_boost: int = 1,
 ) -> ContentProfileResult:
     """Functional helper to compute a user's Content-Based TF-IDF + Time-Decay profile."""
     profiler = ContentBasedProfiler(
@@ -293,5 +305,6 @@ def build_user_content_profile(
         cold_start_threshold=cold_start_threshold,
         top_k_tags=top_k_tags,
         top_k_keywords=top_k_keywords,
+        tag_boost=tag_boost,
     )
     return profiler.build_profile(interactions=interactions, reference_time=reference_time)

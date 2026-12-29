@@ -152,14 +152,35 @@ def _sanitize_recursive(value: Any, *, drop_sensitive_keys: bool) -> Any:
     return value
 
 
+NON_ESSENTIAL_DEMOGRAPHIC_KEYS = frozenset(
+    {
+        "occupation",
+        "job",
+        "location",
+        "city",
+        "age",
+        "gender",
+    }
+)
+
+
 def sanitize_profile_for_llm(profile: dict[str, Any]) -> dict[str, Any]:
     """Return a sanitized copy of a user profile safe to pass to an LLM.
 
     Drops sensitive PII keys (email, phone, address, full_name, dob, IDs, secrets)
-    from `demographics` and nested dicts, and redacts any embedded PII/secrets in text.
+    from `demographics` and nested dicts, drops non-essential demographic attributes
+    (`occupation`, `job`, `location`, `city`, `age`, `gender`) from `demographics`,
+    and redacts any embedded PII/secrets in text.
     """
     copied = copy.deepcopy(profile)
-    return _sanitize_recursive(copied, drop_sensitive_keys=True)
+    cleaned = _sanitize_recursive(copied, drop_sensitive_keys=True)
+    if isinstance(cleaned, dict) and isinstance(cleaned.get("demographics"), dict):
+        cleaned["demographics"] = {
+            k: v
+            for k, v in cleaned["demographics"].items()
+            if str(k).strip().lower() not in NON_ESSENTIAL_DEMOGRAPHIC_KEYS
+        }
+    return cleaned
 
 
 def sanitize_tool_output_for_llm(tool_name: str, payload: Any) -> Any:

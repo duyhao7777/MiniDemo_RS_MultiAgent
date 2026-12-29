@@ -348,6 +348,62 @@ def _tokenize_content_words(text: str) -> set[str]:
     }
 
 
+def _dedupe_normalized_keywords(values: Sequence[str]) -> list[str]:
+    """Deduplicate keywords using accent-stripped, lowercase, whitespace-collapsed keys.
+
+    Preserves the first-seen display form (e.g. keeps `"tối giản"` and drops `"toi gian"`).
+    """
+    result: list[str] = []
+    seen: set[str] = set()
+    for val in values:
+        item = " ".join(str(val).strip().split())
+        if not item:
+            continue
+        key = _strip_vietnamese_diacritics(item)
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def _is_history_relevant_to_query(
+    query: str,
+    behavior_tags: Sequence[str],
+    recent_items: Sequence[dict[str, Any]],
+) -> bool:
+    """Check whether the user's historical domain overlaps with the current query."""
+    query_tokens = _tokenize_content_words(query)
+    if not query_tokens:
+        return False
+
+    history_tokens: set[str] = set()
+    for tag in behavior_tags:
+        history_tokens |= _tokenize_content_words(str(tag))
+    for item in recent_items:
+        history_tokens |= _tokenize_content_words(str(item.get("item_name", "")))
+        for tag in item.get("item_tags", []):
+            history_tokens |= _tokenize_content_words(str(tag))
+
+    if query_tokens & history_tokens:
+        return True
+
+    norm_query = _strip_vietnamese_diacritics(query)
+    domain_equivalents = {
+        "movie": ({"movie", "film", "cinema", "watch", "documentary", "series"}, ("xem phim", "phim ")),
+        "peripheral": (
+            {"keyboard", "mouse", "headset", "headphone", "headphones", "peripheral", "peripherals", "chuot"},
+            ("ban phim", "tai nghe"),
+        ),
+        "home": ({"kitchen", "kitchenware", "home", "bedding", "ceramic", "bamboo"}, ("nha bep", "do gia dung")),
+    }
+    for vocab, phrases in domain_equivalents.values():
+        query_matches = bool(query_tokens & vocab) or any(p in norm_query for p in phrases)
+        history_matches = bool(history_tokens & vocab)
+        if query_matches and history_matches:
+            return True
+    return False
+
+
 def _filter_stored_constraints_for_context(
     stored_constraints: Sequence[str],
     query: str,
@@ -370,32 +426,7 @@ def _filter_stored_constraints_for_context(
     has_query_weight = any(_is_weight_constraint(c) for c in query_hard_constraints)
 
     query_tokens = _tokenize_content_words(query)
-    history_tokens: set[str] = set()
-    for tag in behavior_tags:
-        history_tokens |= _tokenize_content_words(str(tag))
-    for item in recent_items:
-        history_tokens |= _tokenize_content_words(str(item.get("item_name", "")))
-        for tag in item.get("item_tags", []):
-            history_tokens |= _tokenize_content_words(str(tag))
-
-    # Minimal bilingual equivalence cues for common movie/peripheral/home domains
-    norm_query = _strip_vietnamese_diacritics(query)
-    domain_equivalents = {
-        "movie": ({"movie", "film", "cinema", "watch", "documentary", "series"}, ("xem phim", "phim ")),
-        "peripheral": (
-            {"keyboard", "mouse", "headset", "headphone", "headphones", "peripheral", "peripherals", "chuot"},
-            ("ban phim", "tai nghe"),
-        ),
-        "home": ({"kitchen", "kitchenware", "home", "bedding", "ceramic", "bamboo"}, ("nha bep", "do gia dung")),
-    }
-    history_in_query_domain = bool(query_tokens & history_tokens)
-    if not history_in_query_domain:
-        for vocab, phrases in domain_equivalents.values():
-            query_matches = bool(query_tokens & vocab) or any(p in norm_query for p in phrases)
-            history_matches = bool(history_tokens & vocab)
-            if query_matches and history_matches:
-                history_in_query_domain = True
-                break
+    history_in_query_domain = _is_history_relevant_to_query(query, behavior_tags, recent_items)
 
     retained: list[str] = []
     dropped: list[str] = []
@@ -544,7 +575,14 @@ def _build_safe_fallback_synthesis(
         [*query_soft_neg, *(top_neg_tags + list(stated_disliked) if req.use_history else [])]
     )
     hard_constraints = _dedupe_strings([*query_hard, *retained_stored])
-    top_keywords = _dedupe_strings([*query_tokens, *(top_pos_tags[:4] if req.use_history else [])])[:10]
+    history_relevant = req.use_history and _is_history_relevant_to_query(
+        req.query,
+        [*top_pos_tags, *stated_liked],
+        recent_items,
+    )
+    top_keywords = _dedupe_normalized_keywords(
+        [*query_tokens, *(top_pos_tags[:4] if history_relevant else [])]
+    )[:10]
 
     mode_label = "Cold-start" if is_cold_start else "Warm"
     summary = (
