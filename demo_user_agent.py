@@ -82,7 +82,7 @@ def _init_domain_kb(domain: str) -> UserKnowledgeBase:
 
 
 def _resolve_demo_llm() -> tuple[Any, str]:
-    load_dotenv()
+    load_dotenv(override=False)
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     base_url = os.getenv("OPENAI_BASE_URL", "").strip()
     candidates = resolve_candidate_models()

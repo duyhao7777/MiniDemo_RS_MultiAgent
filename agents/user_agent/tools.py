@@ -21,6 +21,7 @@ from agents.user_agent.content_based import (
     build_user_content_profile,
 )
 from agents.user_agent.knowledge_base import UserKnowledgeBase, get_default_kb
+from agents.user_agent.privacy import sanitize_profile_for_llm, sanitize_tool_output_for_llm
 
 
 def _resolve_kb(kb: Optional[UserKnowledgeBase]) -> UserKnowledgeBase:
@@ -39,13 +40,15 @@ def _impl_get_user_profile(user_id: str, kb: Optional[UserKnowledgeBase] = None)
             "constraints": [],
             "message": "No existing user profile found in SQLite.",
         }
-    return {
-        "found": True,
-        "user_id": record["user_id"],
-        "demographics": record["demographics"],
-        "preferences": record["preferences"],
-        "constraints": record["constraints"],
-    }
+    return sanitize_profile_for_llm(
+        {
+            "found": True,
+            "user_id": record["user_id"],
+            "demographics": record["demographics"],
+            "preferences": record["preferences"],
+            "constraints": record["constraints"],
+        }
+    )
 
 
 def _impl_analyze_user_behavior_and_vector(
@@ -75,7 +78,7 @@ def _impl_analyze_user_behavior_and_vector(
     payload = profile.to_dict()
     payload["user_id"] = user_id
     payload["recent_interactions"] = recent_summary
-    return payload
+    return sanitize_tool_output_for_llm("analyze_user_behavior_and_vector", payload)
 
 
 def _impl_retrieve_episodic_memory(
@@ -86,13 +89,16 @@ def _impl_retrieve_episodic_memory(
 ) -> dict[str, Any]:
     store = _resolve_kb(kb)
     results = store.query_episodic_memory(user_id=user_id, query=query, top_k=top_k)
-    return {
-        "user_id": user_id,
-        "query": query,
-        "count": len(results),
-        "notes": [entry["note"] for entry in results],
-        "records": results,
-    }
+    return sanitize_tool_output_for_llm(
+        "retrieve_episodic_memory",
+        {
+            "user_id": user_id,
+            "query": query,
+            "count": len(results),
+            "notes": [entry["note"] for entry in results],
+            "records": results,
+        },
+    )
 
 
 def _impl_handle_cold_start_check(

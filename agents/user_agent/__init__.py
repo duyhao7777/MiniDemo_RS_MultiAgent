@@ -27,6 +27,7 @@ from agents.user_agent.knowledge_base import (
     get_default_kb,
     set_default_kb,
 )
+from agents.user_agent.policy import ExecutionPolicy, TerminationReason
 from agents.user_agent.schemas import FeedbackEvent, UserAgentRequest, UserAgentResponse
 from agents.user_agent.tools import (
     USER_AGENT_TOOLS,
@@ -36,6 +37,7 @@ from agents.user_agent.tools import (
     handle_cold_start_check,
     retrieve_episodic_memory,
 )
+from agents.user_agent.tracer import UserAgentTracer
 
 __all__ = [
     "COLD_START_MIN_INTERACTIONS",
@@ -46,13 +48,16 @@ __all__ = [
     "TRANSIENT_HTTP_STATUS_CODES",
     "ContentBasedProfiler",
     "ContentProfileResult",
+    "ExecutionPolicy",
     "FeedbackEvent",
     "LocalHashingEmbeddingFunction",
     "OfflineDemoLLM",
     "ResilientLLMRouter",
+    "TerminationReason",
     "USER_AGENT_TOOLS",
     "UserAgentRequest",
     "UserAgentResponse",
+    "UserAgentTracer",
     "UserKnowledgeBase",
     "analyze_user_behavior_and_vector",
     "build_llm",

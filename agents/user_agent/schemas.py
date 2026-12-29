@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agents.user_agent.policy import TerminationReason
+
 
 class UserAgentRequest(BaseModel):
     """Request payload sent from the Manager Agent to the User Agent."""
@@ -85,6 +87,34 @@ class UserAgentResponse(BaseModel):
         default_factory=list,
         description="Step-by-step audit trail of tool invocations and profiling decisions.",
     )
+    termination_reason: str = Field(
+        default=TerminationReason.COMPLETED.value,
+        description=(
+            "Execution termination status ('completed', 'fallback_offline', 'max_steps', "
+            "'budget_exhausted', 'loop_detected', or 'error')."
+        ),
+    )
+    token_usage: dict[str, int] = Field(
+        default_factory=dict,
+        description="Accumulated LLM token usage metrics (input_tokens, output_tokens, total_tokens).",
+    )
+    trace_path: Optional[str] = Field(
+        default=None,
+        description="Optional path to the redacted JSONL trace file when tracing is enabled.",
+    )
+
+    @property
+    def completed(self) -> bool:
+        """Return True when the run produced a usable profile without hitting a hard stop.
+
+        Includes both normal completion (`TerminationReason.COMPLETED`) and degraded
+        offline completion (`TerminationReason.FALLBACK_OFFLINE`); callers that need
+        strictly live-LLM runs can inspect `termination_reason` directly.
+        """
+        return self.termination_reason in {
+            TerminationReason.COMPLETED.value,
+            TerminationReason.FALLBACK_OFFLINE.value,
+        }
 
 
 class FeedbackEvent(BaseModel):
