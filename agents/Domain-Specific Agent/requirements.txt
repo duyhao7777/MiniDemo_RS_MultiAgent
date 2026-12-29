@@ -1,0 +1,2 @@
+# Standalone agent: Python 3.10+ standard library only.
+# To run the full group catalog demo, use the group's existing requirements.txt.

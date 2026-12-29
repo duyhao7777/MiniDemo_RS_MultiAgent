@@ -1,0 +1,11 @@
+{
+  "domain_id": "all_beauty",
+  "version": "2.0",
+  "max_adjustment": 0.15,
+  "product_type_bonus": 0.0,
+  "product_type_mismatch_penalty": 0.25,
+  "conflict_penalty_weight": 0.15,
+  "required_bonus_multiplier": 1.0,
+  "preferred_bonus_multiplier": 1.0,
+  "rationale": "Configurable bounded scoring hyperparameters for All_Beauty proof-of-concept. Base scores are preserved when no applicable domain criteria exist."
+}

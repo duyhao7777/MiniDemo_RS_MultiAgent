@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "dataset_type": "synthetic_benchmark",
+    "domain": "all_beauty",
+    "note": "22 standalone benchmark queries covering single/multi attributes, hard/soft constraints, exclusions, product types, no-match, unsupported criteria, grouping, and comparison."
+  },
+  "queries": [
+    {"query_id": "Q01", "category_tag": "single_attribute", "query": "waterproof mascara"},
+    {"query_id": "Q02", "category_tag": "single_attribute", "query": "fragrance free moisturizer"},
+    {"query_id": "Q03", "category_tag": "single_attribute", "query": "sulfate free shampoo"},
+    {"query_id": "Q04", "category_tag": "single_attribute", "query": "matte nail polish"},
+    {"query_id": "Q05", "category_tag": "multi_attribute", "query": "fragrance free and alcohol free moisturizer for dry skin"},
+    {"query_id": "Q06", "category_tag": "multi_attribute", "query": "travel size sulfate free shampoo"},
+    {"query_id": "Q07", "category_tag": "multi_attribute", "query": "oil free matte sunscreen"},
+    {"query_id": "Q08", "category_tag": "hard_constraint", "query": "must be fragrance free foundation"},
+    {"query_id": "Q09", "category_tag": "hard_constraint", "query": "only waterproof eyeliner"},
+    {"query_id": "Q10", "category_tag": "hard_constraint", "query": "shampoo without sulfates"},
+    {"query_id": "Q11", "category_tag": "soft_preference", "query": "moisturizer for dry skin, preferably lightweight"},
+    {"query_id": "Q12", "category_tag": "soft_preference", "query": "body wash, ideally refillable"},
+    {"query_id": "Q13", "category_tag": "negative_preference", "query": "avoid matte lipstick"},
+    {"query_id": "Q14", "category_tag": "negative_preference", "query": "I do not want waterproof mascara"},
+    {"query_id": "Q15", "category_tag": "negative_preference", "query": "avoid matte nail polish"},
+    {"query_id": "Q16", "category_tag": "unsupported", "query": "fda approved eczema cure cream"},
+    {"query_id": "Q17", "category_tag": "unsupported", "query": "dermatologist tested hypoallergenic certified"},
+    {"query_id": "Q18", "category_tag": "no_match", "query": "only refillable waterproof mascara"},
+    {"query_id": "Q19", "category_tag": "no_match", "query": "must be sulfate free perfume"},
+    {"query_id": "Q20", "category_tag": "category_groups", "query": "group by category travel size products"},
+    {"query_id": "Q21", "category_tag": "product_comparison", "query": "compare moisturizers based on fragrance free and moisturizing"},
+    {"query_id": "Q22", "category_tag": "product_comparison", "query": "compare shampoos based on sulfate free and travel size"}
+  ]
+}

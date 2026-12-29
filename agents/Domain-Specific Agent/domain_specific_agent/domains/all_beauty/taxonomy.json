@@ -1,0 +1,177 @@
+{
+  "domain_id": "all_beauty",
+  "version": "2.0",
+  "categories": {
+    "Skin Care": [
+      "skin care",
+      "skincare",
+      "facial care",
+      "face care"
+    ],
+    "Makeup": [
+      "makeup",
+      "make up",
+      "cosmetics"
+    ],
+    "Hair Care": [
+      "hair care",
+      "haircare",
+      "scalp care"
+    ],
+    "Personal Care": [
+      "personal care",
+      "body care",
+      "hygiene"
+    ],
+    "Nail Care": [
+      "nail care",
+      "nailcare",
+      "manicure",
+      "pedicure"
+    ],
+    "Fragrance": [
+      "fragrance",
+      "perfume",
+      "cologne"
+    ]
+  },
+  "product_types": [
+    {
+      "id": "mascara",
+      "category": "Makeup",
+      "aliases": [
+        "mascara",
+        "mascaras",
+        "lash mascara"
+      ]
+    },
+    {
+      "id": "lipstick",
+      "category": "Makeup",
+      "aliases": [
+        "lipstick",
+        "lipsticks",
+        "lip gloss",
+        "lip tint",
+        "liquid lipstick"
+      ]
+    },
+    {
+      "id": "foundation",
+      "category": "Makeup",
+      "aliases": [
+        "foundation",
+        "foundations",
+        "liquid foundation",
+        "bb cream"
+      ]
+    },
+    {
+      "id": "eyeliner",
+      "category": "Makeup",
+      "aliases": [
+        "eyeliner",
+        "eyeliners",
+        "eye liner",
+        "liquid liner"
+      ]
+    },
+    {
+      "id": "shampoo",
+      "category": "Hair Care",
+      "aliases": [
+        "shampoo",
+        "shampoos",
+        "hair wash"
+      ]
+    },
+    {
+      "id": "conditioner",
+      "category": "Hair Care",
+      "aliases": [
+        "conditioner",
+        "conditioners",
+        "hair conditioner",
+        "detangler"
+      ]
+    },
+    {
+      "id": "shower_cap",
+      "category": "Hair Care",
+      "aliases": [
+        "shower cap",
+        "shower caps",
+        "bath cap"
+      ]
+    },
+    {
+      "id": "moisturizer",
+      "category": "Skin Care",
+      "aliases": [
+        "moisturizer",
+        "moisturizers",
+        "moisturiser",
+        "moisturisers",
+        "face cream",
+        "hydrating cream"
+      ]
+    },
+    {
+      "id": "cleanser",
+      "category": "Skin Care",
+      "aliases": [
+        "cleanser",
+        "cleansers",
+        "face wash",
+        "facial cleanser",
+        "micellar water"
+      ]
+    },
+    {
+      "id": "serum",
+      "category": "Skin Care",
+      "aliases": [
+        "serum",
+        "serums",
+        "face serum",
+        "facial serum"
+      ]
+    },
+    {
+      "id": "sunscreen",
+      "category": "Skin Care",
+      "aliases": [
+        "sunscreen",
+        "sunscreens",
+        "sunblock",
+        "spf"
+      ]
+    },
+    {
+      "id": "body_wash",
+      "category": "Personal Care",
+      "aliases": [
+        "body wash",
+        "shower gel"
+      ]
+    },
+    {
+      "id": "nail_polish",
+      "category": "Nail Care",
+      "aliases": [
+        "nail polish",
+        "nail lacquer",
+        "gel polish"
+      ]
+    },
+    {
+      "id": "perfume",
+      "category": "Fragrance",
+      "aliases": [
+        "perfume",
+        "eau de parfum",
+        "cologne"
+      ]
+    }
+  ]
+}

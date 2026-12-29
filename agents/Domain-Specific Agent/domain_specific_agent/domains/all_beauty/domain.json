@@ -1,0 +1,26 @@
+{
+  "domain_id": "all_beauty",
+  "display_name": "All Beauty (Proof-of-Concept Domain)",
+  "version": "2.0",
+  "strategy": "beauty",
+  "description": "Proof-of-concept cosmetic and personal care domain demonstrating dynamic knowledge loading, constraint evaluation, evidence extraction, and domain transformation.",
+  "supported_modes": [
+    "shortlist",
+    "category_groups",
+    "product_comparison"
+  ],
+  "default_comparison_attributes": [
+    "fragrance_free",
+    "moisturizing",
+    "waterproof"
+  ],
+  "safety_policy": "Catalog phrases are unverified marketing claims, not medical, dermatological, or allergy certifications. Unknown evidence is never proof of safety or absence.",
+  "unsupported_hints": [
+    "hypoallergenic certified",
+    "dermatologist tested",
+    "fda approved",
+    "eczema cure",
+    "acne cure",
+    "medical grade"
+  ]
+}

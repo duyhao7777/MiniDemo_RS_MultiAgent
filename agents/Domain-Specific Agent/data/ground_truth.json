@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "ground_truth_provenance": "independently_authored_synthetic_poc",
+    "human_verified_production": false,
+    "note": "Labels are authored directly from item text in sample_items.json, independent of agent scoring or _evidence()."
+  },
+  "ground_truth": {
+    "Q01": {"expected_mode": "shortlist", "expected_product_types": ["mascara"], "expected_rules": ["waterproof"], "relevant": {"B001": 2, "B004": 2}, "forbidden": ["B002", "B005", "B006"], "expect_no_match": false},
+    "Q02": {"expected_mode": "shortlist", "expected_product_types": ["moisturizer"], "expected_rules": ["fragrance_free"], "relevant": {"B007": 2, "B009": 2}, "forbidden": ["B008", "B011"], "expect_no_match": false},
+    "Q03": {"expected_mode": "shortlist", "expected_product_types": ["shampoo"], "expected_rules": ["sulfate_free"], "relevant": {"B021": 2, "B023": 2}, "forbidden": ["B022"], "expect_no_match": false},
+    "Q04": {"expected_mode": "shortlist", "expected_product_types": ["nail_polish"], "expected_rules": ["matte"], "relevant": {"B033": 2}, "forbidden": ["B034", "B012"], "expect_no_match": false},
+    "Q05": {"expected_mode": "shortlist", "expected_product_types": ["moisturizer"], "expected_rules": ["fragrance_free", "alcohol_free", "dry_skin"], "relevant": {"B007": 2, "B009": 1}, "forbidden": ["B008", "B011"], "expect_no_match": false},
+    "Q06": {"expected_mode": "shortlist", "expected_product_types": ["shampoo"], "expected_rules": ["travel_size", "sulfate_free"], "relevant": {"B023": 2, "B021": 1}, "forbidden": ["B022"], "expect_no_match": false},
+    "Q07": {"expected_mode": "shortlist", "expected_product_types": ["sunscreen"], "expected_rules": ["oil_free", "matte"], "relevant": {"B030": 2}, "forbidden": ["B015"], "expect_no_match": false},
+    "Q08": {"expected_mode": "shortlist", "expected_product_types": ["foundation"], "expected_rules": ["fragrance_free"], "relevant": {"B015": 2}, "forbidden": ["B016", "B017", "B007"], "expect_no_match": false},
+    "Q09": {"expected_mode": "shortlist", "expected_product_types": ["eyeliner"], "expected_rules": ["waterproof"], "relevant": {"B018": 2}, "forbidden": ["B019", "B020", "B001", "B005"], "expect_no_match": false},
+    "Q10": {"expected_mode": "shortlist", "expected_product_types": ["shampoo"], "expected_rules": ["sulfate_free"], "relevant": {"B021": 2, "B023": 2}, "forbidden": ["B022", "B024"], "expect_no_match": false},
+    "Q11": {"expected_mode": "shortlist", "expected_product_types": ["moisturizer"], "expected_rules": ["dry_skin", "lightweight"], "relevant": {"B007": 2, "B008": 1, "B009": 1}, "forbidden": ["B028"], "expect_no_match": false},
+    "Q12": {"expected_mode": "shortlist", "expected_product_types": ["body_wash"], "expected_rules": ["refillable"], "relevant": {"B031": 2, "B032": 1}, "forbidden": ["B021"], "expect_no_match": false},
+    "Q13": {"expected_mode": "shortlist", "expected_product_types": ["lipstick"], "expected_rules": ["matte"], "relevant": {"B013": 2, "B014": 2}, "forbidden": ["B012"], "expect_no_match": false},
+    "Q14": {"expected_mode": "shortlist", "expected_product_types": ["mascara"], "expected_rules": ["waterproof"], "relevant": {"B002": 2, "B003": 1}, "forbidden": ["B001", "B004", "B005"], "expect_no_match": false},
+    "Q15": {"expected_mode": "shortlist", "expected_product_types": ["nail_polish"], "expected_rules": ["matte"], "relevant": {"B034": 2}, "forbidden": ["B033"], "expect_no_match": false},
+    "Q16": {"expected_mode": "shortlist", "expected_product_types": [], "expected_rules": [], "relevant": {}, "forbidden": [], "expect_no_match": false},
+    "Q17": {"expected_mode": "shortlist", "expected_product_types": [], "expected_rules": [], "relevant": {}, "forbidden": [], "expect_no_match": false},
+    "Q18": {"expected_mode": "shortlist", "expected_product_types": ["mascara"], "expected_rules": ["refillable", "waterproof"], "relevant": {}, "forbidden": ["B001", "B002", "B003", "B004"], "expect_no_match": true},
+    "Q19": {"expected_mode": "shortlist", "expected_product_types": ["perfume"], "expected_rules": ["sulfate_free"], "relevant": {}, "forbidden": ["B035"], "expect_no_match": true},
+    "Q20": {"expected_mode": "category_groups", "expected_product_types": [], "expected_rules": ["travel_size"], "relevant": {"B004": 2, "B023": 2, "B032": 2, "B035": 2, "B036": 2}, "forbidden": ["B022"], "expect_no_match": false},
+    "Q21": {"expected_mode": "product_comparison", "expected_product_types": ["moisturizer"], "expected_rules": ["fragrance_free", "moisturizing"], "relevant": {"B007": 2, "B009": 2, "B008": 1}, "forbidden": ["B001", "B021"], "expect_no_match": false},
+    "Q22": {"expected_mode": "product_comparison", "expected_product_types": ["shampoo"], "expected_rules": ["sulfate_free", "travel_size"], "relevant": {"B023": 2, "B021": 2}, "forbidden": ["B001", "B007"], "expect_no_match": false}
+  }
+}

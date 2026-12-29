@@ -1,0 +1,5 @@
+configuration,precision_at_k,recall_at_k,ndcg_at_k,attribute_precision,attribute_recall,attribute_f1,constraint_violation_rate,product_type_accuracy,no_match_accuracy,hallucinated_id_rate,transformation_validity,output_contract_success_rate,avg_latency_ms,p95_latency_ms,avg_llm_calls,error_rate
+A_ranking_only_baseline,0.537,0.8667,0.8678,0.0,0.0,0.0,0.6,0.7895,0.0,0.0,0.0,1.0,0.01,0.01,0.0,0.0
+B_rule_based_domain_agent,0.8611,0.9778,1.0,1.0,1.0,1.0,0.1,1.0,1.0,0.0,1.0,1.0,29.13,69.66,0.0,0.0
+C_ablation_no_hard_constraints,0.6296,0.9778,1.0,1.0,1.0,1.0,0.5,0.8421,0.0,0.0,1.0,1.0,32.13,64.59,0.0,0.0
+D_gemini_mock_contract_test,0.8611,0.9778,1.0,1.0,1.0,1.0,0.1,1.0,1.0,0.0,1.0,1.0,28.47,66.49,1.91,0.0

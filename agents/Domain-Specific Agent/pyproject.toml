@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+
+[tool.pyrefly]
+project-includes = ["**/*.py"]
+search-path = ["."]
