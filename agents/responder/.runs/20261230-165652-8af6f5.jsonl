@@ -1,0 +1,5 @@
+{"ts": "2026-12-30T09:56:52.358+00:00", "event": "run_start", "run_id": "20261230-165652-8af6f5", "model": "gemini-3.5-flash-lite", "mode": "recommendation", "language": "vi", "items_count": 2}
+{"ts": "2026-12-30T09:56:52.360+00:00", "event": "model_call", "step": 1, "mode": "recommendation", "message_count": 2}
+{"ts": "2026-12-30T09:56:52.361+00:00", "event": "model_response", "step": 1, "latency_s": 0.0, "used_raw_fallback": false, "referenced_item_ids": ["B001SKIN01", "B002SKIN02"], "input_tokens": 0, "output_tokens": 0}
+{"ts": "2026-12-30T09:56:52.361+00:00", "event": "completion_check", "step": 1, "passed": true, "detail": "Câu trả lời hợp lệ và đã xác minh grounding 100%."}
+{"ts": "2026-12-30T09:56:52.362+00:00", "event": "run_end", "reason": "completed", "detail": "Completion criteria satisfied", "mode": "recommendation", "steps": 1, "input_tokens": 0, "output_tokens": 0, "verify_failures": 0, "elapsed_s": 0.004, "grounding_verified": true, "ungrounded_item_ids": [], "used_fallback": false}

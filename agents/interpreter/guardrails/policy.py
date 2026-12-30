@@ -1,20 +1,12 @@
-"""Deterministic pre-LLM and post-LLM rules (Harness guardrails) for InterpreterAgent."""
+"""Guardrails (pre-LLM P1-P6 rules + transient error check) for Interpreter Agent Harness."""
 
 from __future__ import annotations
 
-import logging
 import re
+from dataclasses import dataclass
 from typing import Optional
 
-from .schemas import (
-    FeedbackSignal,
-    InterpretedRequest,
-    InterpreterInput,
-    LanguageCode,
-    RoutingHint,
-)
-
-logger = logging.getLogger(__name__)
+from ..schemas import InterpretedRequest, InterpreterInput, LanguageCode
 
 # --- Language Detection ---
 
@@ -33,8 +25,8 @@ _VIETNAMESE_KEYWORDS_RE = re.compile(
 _HAS_ALNUM_RE = re.compile(r"[^\W_]", re.UNICODE)
 _PURE_ITEM_INDEX_RE = re.compile(r"^#?([1-9]\d?)$")
 _REPEATED_SINGLE_CHAR_RE = re.compile(r"^(.)\1{2,}$", re.IGNORECASE)
+_TRAILING_PUNCT_RE = re.compile(r"[!?.…,;:~]+$")
 
-# Valid short replies that should still reach the LLM (never blocked as stray typos).
 ALLOWED_SHORT_REPLIES: frozenset[str] = frozenset(
     {
         "ok",
@@ -70,7 +62,6 @@ ALLOWED_SHORT_REPLIES: frozenset[str] = frozenset(
     }
 )
 
-# Exact normalized chitchat phrases that need zero LLM inference (0.0001s fast-path).
 EXACT_CHITCHAT_PHRASES: frozenset[str] = frozenset(
     {
         "chào",
@@ -100,25 +91,6 @@ EXACT_CHITCHAT_PHRASES: frozenset[str] = frozenset(
     }
 )
 
-_TRAILING_PUNCT_RE = re.compile(r"[!?.…,;:~]+$")
-
-# --- Default Routing & Localized Fallback Messages ---
-
-DEFAULT_ROUTING_BY_INTENT: dict[str, list[RoutingHint]] = {
-    "recommend": ["user_agent", "item_agent"],
-    "compare": ["item_agent", "domain_agent", "tools"],
-    "ask_detail": ["item_agent"],
-    "feedback": ["feedback_agent"],
-    "clarify": ["user_agent"],
-    "chitchat": [],
-    "out_of_scope": [],
-}
-
-DEFAULT_CLARIFY_QUESTION: dict[LanguageCode, str] = {
-    "vi": "Bạn đang tìm loại sản phẩm nào và có yêu cầu gì về ngân sách hoặc tính năng không?",
-    "en": "What type of product are you looking for, and do you have a budget or key requirements in mind?",
-}
-
 EMPTY_INPUT_QUESTION: dict[LanguageCode, str] = {
     "vi": "Bạn vui lòng nhập nhu cầu hoặc loại sản phẩm muốn được tư vấn nhé.",
     "en": "Please tell me what product or recommendation you are looking for.",
@@ -128,6 +100,41 @@ UNCLEAR_INPUT_QUESTION: dict[LanguageCode, str] = {
     "vi": "Mình chưa hiểu rõ ý bạn. Bạn có thể nhập lại rõ hơn nhu cầu hoặc loại sản phẩm muốn tìm không?",
     "en": "I didn't quite catch that. Could you rephrase what product or help you're looking for?",
 }
+
+TRANSIENT_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+TRANSIENT_ERROR_MARKERS: tuple[str, ...] = (
+    "503",
+    "429",
+    "502",
+    "504",
+    "service unavailable",
+    "rate limit",
+    "timed out",
+    "timeout",
+    "overloaded",
+    "connection error",
+)
+
+
+@dataclass(frozen=True)
+class GuardrailDecision:
+    """Outcome of a pre-LLM guardrail check (mirrors agents/item/guardrails)."""
+
+    allowed: bool
+    reason: str = ""
+    short_circuit: Optional[InterpretedRequest] = None
+
+
+def is_transient_error(exc: Exception) -> bool:
+    """Return True for overload/timeout/rate-limit errors where raw retry wastes time."""
+    status_code = getattr(exc, "status_code", None)
+    if status_code in TRANSIENT_STATUS_CODES:
+        return True
+    name = type(exc).__name__.lower()
+    if any(tok in name for tok in ("timeout", "ratelimit", "connection", "internalserver")):
+        return True
+    msg = str(exc).lower()
+    return any(marker in msg for marker in TRANSIENT_ERROR_MARKERS)
 
 
 def detect_language(text: str) -> LanguageCode:
@@ -157,7 +164,17 @@ def dedupe_strings(values: list[str]) -> list[str]:
     return result
 
 
-def _clarify_response(
+def _infer_clarify_language(inp: InterpreterInput) -> LanguageCode:
+    raw = inp.user_message.strip()
+    if _VIETNAMESE_DIACRITICS_RE.search(raw) or _VIETNAMESE_KEYWORDS_RE.search(raw):
+        return "vi"
+    for msg in reversed(inp.chat_history):
+        if msg.role == "user" and msg.content.strip():
+            return detect_language(msg.content)
+    return detect_language(raw)
+
+
+def _clarify_request(
     *,
     raw_query: str,
     language: LanguageCode,
@@ -178,39 +195,24 @@ def _clarify_response(
     )
 
 
-def _infer_clarify_language(inp: InterpreterInput) -> LanguageCode:
-    """Use the user's current text if recognizable, otherwise inherit recent history language."""
-    raw = inp.user_message.strip()
-    if _VIETNAMESE_DIACRITICS_RE.search(raw) or _VIETNAMESE_KEYWORDS_RE.search(raw):
-        return "vi"
-    for msg in reversed(inp.chat_history):
-        if msg.role == "user" and msg.content.strip():
-            return detect_language(msg.content)
-    return detect_language(raw)
-
-
 def check_pre_llm_rules(inp: InterpreterInput) -> Optional[InterpretedRequest]:
-    """Run deterministic fast-path rules BEFORE calling the LLM.
-
-    Returns an ``InterpretedRequest`` to short-circuit immediately, or ``None``
-    when the message should be sent to the LLM for semantic interpretation.
-    """
+    """Run deterministic P1-P6 fast-path rules BEFORE calling the LLM."""
     raw = inp.user_message.strip()
 
     # Rule P1: Empty or whitespace-only input
     if not raw:
         lang = _infer_clarify_language(inp)
-        return _clarify_response(
+        return _clarify_request(
             raw_query="",
             language=lang,
             question=EMPTY_INPUT_QUESTION[lang],
             reason="Rule P1: Input rỗng, chuyển sang hỏi lại làm rõ (không gọi LLM).",
         )
 
-    # Rule P2: Punctuation/symbol/emoji-only input without letters or digits
+    # Rule P2: Punctuation / symbol / emoji-only input
     if not _HAS_ALNUM_RE.search(raw):
         lang = _infer_clarify_language(inp)
-        return _clarify_response(
+        return _clarify_request(
             raw_query=raw,
             language=lang,
             question=UNCLEAR_INPUT_QUESTION[lang],
@@ -224,30 +226,30 @@ def check_pre_llm_rules(inp: InterpreterInput) -> Optional[InterpretedRequest]:
     if index_match:
         idx = int(index_match.group(1))
         if inp.last_recommended_items and 1 <= idx <= len(inp.last_recommended_items):
-            return None  # Valid reference -> let LLM resolve against last_recommended_items
+            return None
         lang = _infer_clarify_language(inp)
-        return _clarify_response(
+        return _clarify_request(
             raw_query=raw,
             language=lang,
             question=UNCLEAR_INPUT_QUESTION[lang],
             reason="Rule P3: Số thứ tự không khớp sản phẩm nào đã gợi ý trước đó.",
         )
 
-    # Rule P4: Repeated single-character noise (e.g. "aaa", "zzzz", "cccc")
+    # Rule P4: Repeated single-character noise (e.g. "aaa", "zzzz")
     compact = re.sub(r"\s+", "", lowered)
     if _REPEATED_SINGLE_CHAR_RE.match(compact):
         lang = _infer_clarify_language(inp)
-        return _clarify_response(
+        return _clarify_request(
             raw_query=raw,
             language=lang,
             question=UNCLEAR_INPUT_QUESTION[lang],
             reason="Rule P4: Input lặp cùng một ký tự vô nghĩa, chuyển sang hỏi lại (không gọi LLM).",
         )
 
-    # Rule P5: Stray 1-character input (e.g. "c", "a", "x") not in ALLOWED_SHORT_REPLIES
+    # Rule P5: Stray 1-character input (e.g. "c", "a", "x")
     if len(compact) == 1 and compact not in ALLOWED_SHORT_REPLIES:
         lang = _infer_clarify_language(inp)
-        return _clarify_response(
+        return _clarify_request(
             raw_query=raw,
             language=lang,
             question=UNCLEAR_INPUT_QUESTION[lang],
@@ -272,97 +274,15 @@ def check_pre_llm_rules(inp: InterpreterInput) -> Optional[InterpretedRequest]:
     return None
 
 
-def apply_post_llm_rules(
-    result: InterpretedRequest,
-    inp: InterpreterInput,
-) -> InterpretedRequest:
-    """Apply deterministic guardrails and normalization AFTER LLM parsing."""
-    domain = inp.domain_context
-    raw_query = inp.user_message.strip()
+class Guardrails:
+    """Policy wrapper matching agents/item/guardrails for pre-LLM checks."""
 
-    # Rule G1: Always preserve unmodified raw_query
-    result.raw_query = raw_query
-
-    # Rule G2: Ensure rewritten_query / search_query consistency by intent
-    if not result.rewritten_query.strip():
-        result.rewritten_query = raw_query
-
-    if result.intent in ("recommend", "compare", "ask_detail"):
-        if not result.search_query.strip():
-            result.search_query = raw_query
-    elif result.intent in ("chitchat", "out_of_scope", "clarify"):
-        result.search_query = ""
-
-    # Rule G3: Clamp confidence to [0.0, 1.0]
-    result.confidence = max(0.0, min(1.0, float(result.confidence)))
-
-    # Rule G4: Sanitize filters (top_k, rating, price bounds, currency, dedupe)
-    filters = result.filters
-    if filters.top_k is not None:
-        filters.top_k = max(1, min(domain.max_top_k, int(filters.top_k)))
-    elif result.intent == "recommend":
-        filters.top_k = domain.default_top_k
-
-    if filters.min_rating is not None:
-        filters.min_rating = max(0.0, min(5.0, float(filters.min_rating)))
-
-    if filters.price_min is not None and filters.price_min < 0:
-        filters.price_min = 0.0
-    if filters.price_max is not None and filters.price_max < 0:
-        filters.price_max = None
-    if (
-        filters.price_min is not None
-        and filters.price_max is not None
-        and filters.price_min > filters.price_max
-    ):
-        logger.info(
-            "Swapping inverted price bounds (%s > %s)",
-            filters.price_min,
-            filters.price_max,
-        )
-        filters.price_min, filters.price_max = filters.price_max, filters.price_min
-
-    if (filters.price_min is not None or filters.price_max is not None) and not filters.currency:
-        filters.currency = domain.default_currency
-
-    filters.include_features = dedupe_strings(filters.include_features)
-    filters.exclude_features = dedupe_strings(filters.exclude_features)
-
-    # Rule G5: Guarantee feedback_signal exists for feedback intent
-    if result.intent == "feedback" and result.feedback_signal is None:
-        result.feedback_signal = FeedbackSignal(
-            sentiment="neutral",
-            target_item_ids=list(result.references.resolved_item_ids),
-            target_item_names=list(result.references.resolved_item_names),
-            reason=raw_query,
-            action_hint="update_profile",
-        )
-
-    # Rule G6: Sync clarification flag and questions (max 3)
-    result.clarifying_questions = dedupe_strings(result.clarifying_questions)[:3]
-    if result.intent == "clarify":
-        result.needs_clarification = True
-    if result.needs_clarification and not result.clarifying_questions:
-        result.clarifying_questions = [DEFAULT_CLARIFY_QUESTION[result.language]]
-
-    # Rule G7: Deduplicate reference resolution lists
-    result.references.resolved_item_ids = dedupe_strings(
-        result.references.resolved_item_ids
-    )
-    result.references.resolved_item_names = dedupe_strings(
-        result.references.resolved_item_names
-    )
-
-    # Rule G8: Fill default routing_hints if missing, deduplicate otherwise
-    if not result.routing_hints:
-        result.routing_hints = list(DEFAULT_ROUTING_BY_INTENT.get(result.intent, []))
-    else:
-        seen_hints: set[RoutingHint] = set()
-        deduped_hints: list[RoutingHint] = []
-        for hint in result.routing_hints:
-            if hint not in seen_hints:
-                seen_hints.add(hint)
-                deduped_hints.append(hint)
-        result.routing_hints = deduped_hints
-
-    return result
+    def check(self, inp: InterpreterInput) -> GuardrailDecision:
+        short = check_pre_llm_rules(inp)
+        if short is not None:
+            return GuardrailDecision(
+                allowed=False,
+                reason=short.reasoning_summary,
+                short_circuit=short,
+            )
+        return GuardrailDecision(allowed=True)

@@ -1,0 +1,5 @@
+{"ts": "2026-12-30T10:04:57.387+00:00", "event": "run_start", "run_id": "20261230-170457-219f1f", "model": "gemini-3.5-flash-lite", "domain": "all_beauty", "user_message": "Tìm dầu gội cho tóc dầu dưới 250000 VND", "history_count": 0, "last_items_count": 0}
+{"ts": "2026-12-30T10:04:57.388+00:00", "event": "model_call", "step": 1, "message_count": 2}
+{"ts": "2026-12-30T10:05:05.303+00:00", "event": "model_response", "step": 1, "latency_s": 7.915, "used_raw_fallback": false, "intent": "recommend", "input_tokens": 0, "output_tokens": 0}
+{"ts": "2026-12-30T10:05:05.304+00:00", "event": "completion_check", "step": 1, "passed": true, "detail": "Kết quả InterpretedRequest hợp lệ và không tham chiếu ID ngoài danh sách."}
+{"ts": "2026-12-30T10:05:05.305+00:00", "event": "run_end", "reason": "completed", "detail": "Completion criteria satisfied", "steps": 1, "input_tokens": 0, "output_tokens": 0, "verify_failures": 0, "elapsed_s": 7.918, "intent": "recommend", "used_fallback": false}

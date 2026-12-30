@@ -1,22 +1,17 @@
-"""Deterministic routing, template, and grounding rules (Harness) for ResponderAgent."""
+"""Guardrails: mode routing (R1-R9), zero-LLM templates, fallback renderer, transient check."""
 
 from __future__ import annotations
 
-import logging
+from dataclasses import dataclass
 from typing import Optional
 
-from .schemas import (
-    DraftedResponse,
+from ..schemas import (
     LanguageCode,
     RecommendedItem,
     ResponderInput,
     ResponderOutput,
     ResponseMode,
 )
-
-logger = logging.getLogger(__name__)
-
-# --- Mode Routing & Fast-Path Configuration ---
 
 RETRIEVAL_INTENTS: frozenset[str] = frozenset({"recommend", "compare", "ask_detail"})
 SIMPLE_ZERO_LLM_MODES: frozenset[ResponseMode] = frozenset(
@@ -38,6 +33,16 @@ TRANSIENT_ERROR_MARKERS: tuple[str, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class GuardrailDecision:
+    """Outcome of a pre-LLM guardrail check (mirrors agents/item/guardrails)."""
+
+    allowed: bool
+    mode: ResponseMode
+    reason: str = ""
+    short_circuit: Optional[ResponderOutput] = None
+
+
 def is_transient_error(exc: Exception) -> bool:
     """Return True for server overload/timeout/rate-limit errors where raw retry wastes time."""
     status_code = getattr(exc, "status_code", None)
@@ -51,7 +56,6 @@ def is_transient_error(exc: Exception) -> bool:
 
 
 def dedupe_strings(values: list[str]) -> list[str]:
-    """Strip whitespace and deduplicate strings preserving order."""
     seen: set[str] = set()
     result: list[str] = []
     for raw in values:
@@ -65,54 +69,42 @@ def dedupe_strings(values: list[str]) -> list[str]:
 
 
 def format_price(item: RecommendedItem) -> Optional[str]:
-    """Format item price consistently without inventing missing currencies."""
     if item.price is None:
         return None
     currency = f" {item.currency}" if item.currency else ""
+    if item.currency == "VND":
+        return f"{int(round(item.price)):,} VND"
     if float(item.price).is_integer():
         return f"{int(item.price)}{currency}"
     return f"{item.price:.2f}{currency}"
 
 
-# --- Rule R1-R9: Deterministic Mode Selection ---
-
 def determine_mode(inp: ResponderInput) -> ResponseMode:
-    """Select the response mode deterministically from Manager output."""
-    # R1: Any internal error takes highest priority (never leak stack trace)
+    """Select response mode deterministically (R1-R9)."""
     if inp.error_message:
         return "error"
 
     intent = (inp.intent or "recommend").strip().lower()
-
-    # R2: Clarification intent or clarifying questions with no items yet
     if intent == "clarify" or (inp.clarifying_questions and not inp.recommended_items):
         return "clarification"
-    # R3: Feedback acknowledgment
     if intent == "feedback":
         return "feedback_ack"
-    # R4: Chitchat
     if intent == "chitchat":
         return "chitchat"
-    # R5: Out-of-scope
     if intent == "out_of_scope":
         return "out_of_scope"
-    # R6: Retrieval intent returned no items (and no notes/search/tool summary)
     if intent in RETRIEVAL_INTENTS and not inp.recommended_items:
         if inp.search_summary or inp.domain_notes or inp.tool_outputs:
             return "detail" if intent == "ask_detail" else "recommendation"
         return "no_results"
-    # R7: Comparison
     if intent == "compare":
         return "comparison"
-    # R8: Product detail
     if intent == "ask_detail":
         return "detail"
-    # R9: Default recommendation
     return "recommendation"
 
 
 def default_followups(mode: ResponseMode, lang: LanguageCode) -> list[str]:
-    """Return localized default follow-up suggestions for each response mode."""
     if lang == "en":
         mapping: dict[ResponseMode, list[str]] = {
             "recommendation": [
@@ -128,24 +120,15 @@ def default_followups(mode: ResponseMode, lang: LanguageCode) -> list[str]:
                 "Suggest similar alternatives",
                 "Compare this with another option",
             ],
-            "feedback_ack": [
-                "Show new recommendations with this preference",
-            ],
+            "feedback_ack": ["Show new recommendations with this preference"],
             "clarification": [],
-            "chitchat": [
-                "Recommend popular products",
-                "Help me choose based on my budget",
-            ],
-            "out_of_scope": [
-                "Show me popular products in this catalog",
-            ],
+            "chitchat": ["Recommend popular products", "Help me choose based on my budget"],
+            "out_of_scope": ["Show me popular products in this catalog"],
             "no_results": [
                 "Relax the price limit and search again",
                 "Remove some strict feature filters",
             ],
-            "error": [
-                "Try searching again",
-            ],
+            "error": ["Try searching again"],
         }
         return mapping.get(mode, [])
 
@@ -163,29 +146,21 @@ def default_followups(mode: ResponseMode, lang: LanguageCode) -> list[str]:
             "Gợi ý thêm sản phẩm tương tự",
             "So sánh sản phẩm này với lựa chọn khác",
         ],
-        "feedback_ack": [
-            "Gợi ý lại các sản phẩm khác phù hợp hơn với mình",
-        ],
+        "feedback_ack": ["Gợi ý lại các sản phẩm khác phù hợp hơn với mình"],
         "clarification": [],
         "chitchat": [
             "Gợi ý cho mình vài sản phẩm nổi bật",
             "Tư vấn giúp mình theo mức ngân sách",
         ],
-        "out_of_scope": [
-            "Gợi ý các sản phẩm phổ biến hiện có",
-        ],
+        "out_of_scope": ["Gợi ý các sản phẩm phổ biến hiện có"],
         "no_results": [
             "Nới rộng mức giá và tìm lại",
             "Bớt một số tiêu chí lọc rồi gợi ý lại",
         ],
-        "error": [
-            "Thử tìm lại giúp mình",
-        ],
+        "error": ["Thử tìm lại giúp mình"],
     }
     return mapping_vi.get(mode, [])
 
-
-# --- Deterministic Zero-LLM Templates & Grounded Fallback Renderer ---
 
 def build_deterministic_output(
     inp: ResponderInput,
@@ -282,7 +257,6 @@ def build_deterministic_output(
             fallback_reason=fallback_reason,
         )
 
-    # Fallback Markdown rendering for recommendation / comparison / detail / chitchat / out_of_scope
     lines: list[str] = []
     if inp.recommended_items:
         header = (
@@ -335,54 +309,20 @@ def build_deterministic_output(
     )
 
 
-# --- Rule G1-G4: Post-LLM Grounding Verification ---
+class Guardrails:
+    """Pre-LLM mode router & zero-LLM safety gate matching agents/item/guardrails."""
 
-def extract_mentioned_item_ids(raw_text: str, items: list[RecommendedItem]) -> list[str]:
-    """Identify valid item IDs mentioned in plain-text LLM output."""
-    lowered = raw_text.lower()
-    return [
-        item.item_id
-        for item in items
-        if item.item_id in raw_text or item.title.lower() in lowered
-    ]
+    def __init__(self, *, use_llm_for_simple_modes: bool = False) -> None:
+        self.use_llm_for_simple_modes = use_llm_for_simple_modes
 
-
-def verify_grounding(
-    draft: DraftedResponse,
-    inp: ResponderInput,
-    mode: ResponseMode,
-) -> ResponderOutput:
-    """Verify LLM-referenced item IDs against Manager's verified items."""
-    item_map = {item.item_id: item for item in inp.recommended_items}
-
-    # G1: Deduplicate and separate valid vs hallucinated item IDs
-    requested_ids = dedupe_strings(draft.referenced_item_ids)
-    valid_ids = [item_id for item_id in requested_ids if item_id in item_map]
-    ungrounded_ids = [item_id for item_id in requested_ids if item_id not in item_map]
-    if ungrounded_ids:
-        logger.warning("Responder referenced unknown item IDs: %s", ungrounded_ids)
-
-    # G2: Build UI display_items strictly from valid Manager items
-    if valid_ids:
-        display_items = [item_map[item_id] for item_id in valid_ids]
-    elif mode in ("recommendation", "comparison", "detail") and inp.recommended_items:
-        display_items = list(inp.recommended_items)
-    else:
-        display_items = []
-
-    # G3: Cap and backfill follow-up suggestions
-    followups = dedupe_strings(draft.suggested_followups)[:3]
-    if not followups:
-        followups = default_followups(mode, inp.language)
-
-    # G4: Record grounding verification status
-    return ResponderOutput(
-        message=draft.message.strip(),
-        mode=mode,
-        language=inp.language,
-        referenced_item_ids=valid_ids,
-        display_items=display_items,
-        suggested_followups=followups,
-        grounding_verified=len(ungrounded_ids) == 0,
-        ungrounded_item_ids=ungrounded_ids,
-    )
+    def check(self, inp: ResponderInput) -> GuardrailDecision:
+        mode = determine_mode(inp)
+        if mode in SIMPLE_ZERO_LLM_MODES and not self.use_llm_for_simple_modes:
+            out = build_deterministic_output(inp, mode)
+            return GuardrailDecision(
+                allowed=False,
+                mode=mode,
+                reason=f"Zero-LLM deterministic mode: {mode}",
+                short_circuit=out,
+            )
+        return GuardrailDecision(allowed=True, mode=mode)

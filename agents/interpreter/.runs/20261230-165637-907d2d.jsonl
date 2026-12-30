@@ -1,0 +1,4 @@
+{"ts": "2026-12-30T09:56:37.572+00:00", "event": "run_start", "run_id": "20261230-165637-907d2d", "model": "gemini-3.5-flash-lite", "domain": "general_ecommerce", "user_message": "Tìm son dưỡng môi không màu", "history_count": 0, "last_items_count": 0}
+{"ts": "2026-12-30T09:56:37.573+00:00", "event": "model_call", "step": 1, "message_count": 2}
+{"ts": "2026-12-30T09:56:37.574+00:00", "event": "error", "step": 1, "where": "model_call", "error": "RuntimeError: timeout"}
+{"ts": "2026-12-30T09:56:37.574+00:00", "event": "run_end", "reason": "fallback", "detail": "RuntimeError: timeout", "steps": 1, "input_tokens": 0, "output_tokens": 0, "verify_failures": 0, "elapsed_s": 0.003, "intent": "recommend", "used_fallback": true}

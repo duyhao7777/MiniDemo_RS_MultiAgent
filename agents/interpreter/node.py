@@ -1,4 +1,4 @@
-"""LangGraph node adapter for the Interpreter agent."""
+"""LangGraph node adapter for the Interpreter Agent Harness."""
 
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ def _extract_user_message(state: dict[str, Any], input_key: str) -> str:
     value = state.get(input_key)
     if isinstance(value, str) and value.strip():
         return value
-    # Compatibility with LangGraph MessagesState (`state["messages"]`)
     raw_messages = state.get("messages") or []
     for msg in reversed(raw_messages):
         if isinstance(msg, dict) and msg.get("role") == "user":
@@ -48,27 +47,22 @@ def make_interpreter_node(
     *,
     input_key: str = "user_message",
     output_key: str = "interpreted_request",
+    run_output_key: str | None = "interpreter_run",
     as_dict: bool = True,
     domain_context: Optional[DomainContext] = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Return a LangGraph node function that reads ``state`` and writes ``output_key``.
-
-    Expected optional state keys:
-    - ``user_message`` (or latest human message in ``messages``)
-    - ``user_id``
-    - ``session_id``
-    - ``chat_history`` (or ``messages``)
-    - ``last_recommended_items``
-    - ``domain_context``
-    """
+    """Return a LangGraph node function reading ``state`` and writing ``output_key`` (+ run trace)."""
 
     def interpreter_node(state: dict[str, Any]) -> dict[str, Any]:
         user_message = _extract_user_message(state, input_key)
         raw_history = state.get("chat_history")
         if raw_history is None and state.get("messages"):
-            # Exclude the current trailing message if it duplicates user_message
             all_msgs = _normalize_history(state.get("messages"))
-            if all_msgs and all_msgs[-1].role == "user" and all_msgs[-1].content.strip() == user_message.strip():
+            if (
+                all_msgs
+                and all_msgs[-1].role == "user"
+                and all_msgs[-1].content.strip() == user_message.strip()
+            ):
                 history = all_msgs[:-1]
             else:
                 history = all_msgs
@@ -91,7 +85,12 @@ def make_interpreter_node(
             last_recommended_items=state.get("last_recommended_items") or [],
             domain_context=resolved_domain,
         )
-        result = agent.run(inp)
-        return {output_key: result.model_dump() if as_dict else result}
+        result = agent.run_with_trace(inp)
+        update: dict[str, Any] = {
+            output_key: result.request.model_dump() if as_dict else result.request
+        }
+        if run_output_key:
+            update[run_output_key] = result.run.model_dump() if as_dict else result.run
+        return update
 
     return interpreter_node

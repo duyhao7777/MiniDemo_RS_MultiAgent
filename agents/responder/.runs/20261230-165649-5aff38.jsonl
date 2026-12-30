@@ -1,0 +1,3 @@
+{"ts": "2026-12-30T09:56:49.847+00:00", "event": "run_start", "run_id": "20261230-165649-5aff38", "model": "gemini-3.5-flash-lite", "mode": "error", "language": "vi", "items_count": 0}
+{"ts": "2026-12-30T09:56:49.848+00:00", "event": "guardrail_short_circuit", "mode": "error", "reason": "Zero-LLM deterministic mode: error"}
+{"ts": "2026-12-30T09:56:49.848+00:00", "event": "run_end", "reason": "short_circuited", "detail": "Zero-LLM deterministic mode: error", "mode": "error", "steps": 0, "input_tokens": 0, "output_tokens": 0, "verify_failures": 0, "elapsed_s": 0.001, "grounding_verified": true, "ungrounded_item_ids": [], "used_fallback": false}

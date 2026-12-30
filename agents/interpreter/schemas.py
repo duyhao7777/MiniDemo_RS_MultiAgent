@@ -1,10 +1,11 @@
-"""Pydantic contracts for the Interpreter agent."""
+"""Pydantic contracts (extra='forbid') for the Interpreter Agent Harness."""
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 IntentType = Literal[
     "recommend",
@@ -42,8 +43,22 @@ FilterOperator = Literal[
 ]
 
 
+class TerminationReason(str, Enum):
+    """Explicit stop reasons matching the shared Agent Harness convention."""
+
+    COMPLETED = "completed"
+    SHORT_CIRCUITED = "short_circuited"
+    MAX_STEPS = "max_steps"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    STUCK = "stuck"
+    FALLBACK = "fallback"
+    ERROR = "error"
+
+
 class ChatMessage(BaseModel):
     """Single message in the conversation history."""
+
+    model_config = ConfigDict(extra="forbid")
 
     role: Literal["user", "assistant", "system"]
     content: str
@@ -52,29 +67,35 @@ class ChatMessage(BaseModel):
 class DomainContext(BaseModel):
     """Domain metadata injected by Manager/app so Interpreter stays domain-agnostic."""
 
+    model_config = ConfigDict(extra="forbid")
+
     domain_name: str = "general_ecommerce"
     domain_description: str = (
         "Trợ lý gợi ý sản phẩm. Thiết kế tổng quát để dễ dàng đổi ngành hàng "
-        "(mỹ phẩm/chăm sóc sắc đẹp, điện tử, sách, thời trang...)."
+        "(mỹ phẩm/chăm sóc cá nhân, điện tử, sách, thời trang...)."
     )
     known_categories: list[str] = Field(default_factory=list)
     known_attributes: list[str] = Field(default_factory=list)
     catalog_language: LanguageCode = "vi"
-    default_currency: Optional[str] = "USD"
+    default_currency: Optional[str] = "VND"
     default_top_k: int = Field(default=5, ge=1)
     max_top_k: int = Field(default=10, ge=1)
 
 
+# Synced directly with Cuong's real catalog in data/items.csv (250 Vietnamese products, P001-P250)
 ALL_BEAUTY_DOMAIN = DomainContext(
     domain_name="all_beauty",
-    domain_description="Sản phẩm làm đẹp, chăm sóc da, chăm sóc tóc, trang điểm, nước hoa và chăm sóc cá nhân.",
+    domain_description=(
+        "Sản phẩm làm đẹp & chăm sóc cá nhân (data/items.csv, 250 sản phẩm tiếng Việt, "
+        "giá theo VND, 6 danh mục chuẩn)."
+    ),
     known_categories=[
-        "Chăm sóc da",
-        "Chăm sóc tóc",
-        "Trang điểm",
-        "Nước hoa",
-        "Dụng cụ & Phụ kiện",
-        "Chăm sóc cá nhân",
+        "Skin Care",
+        "Hair Care",
+        "Makeup",
+        "Fragrance",
+        "Personal Care",
+        "Nail Care",
     ],
     known_attributes=[
         "loại da",
@@ -82,14 +103,15 @@ ALL_BEAUTY_DOMAIN = DomainContext(
         "không mùi",
         "thuần chay",
         "không thử nghiệm động vật",
+        "không paraben",
+        "không silicone",
         "spf",
         "dung tích",
         "thành phần",
         "mùi hương",
-        "hiệu ứng",
     ],
     catalog_language="vi",
-    default_currency="USD",
+    default_currency="VND",
     default_top_k=5,
     max_top_k=10,
 )
@@ -98,16 +120,20 @@ ALL_BEAUTY_DOMAIN = DomainContext(
 class CustomFilter(BaseModel):
     """Flexible key-operator-value filter for domain-specific attributes."""
 
-    key: str = Field(description="Attribute name, e.g. 'skin_type', 'ram', 'author'.")
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="Tên thuộc tính, ví dụ 'loai_da', 'loai_toc', 'ram'.")
     operator: FilterOperator = Field(
         default="eq",
-        description="Comparison operator to apply against catalog metadata.",
+        description="Toán tử so sánh áp dụng lên metadata của catalog.",
     )
-    value: str = Field(description="Target value normalized as a string.")
+    value: str = Field(description="Giá trị mục tiêu dưới dạng chuỗi.")
 
 
 class QueryFilters(BaseModel):
     """Structured constraints extracted from the user request."""
+
+    model_config = ConfigDict(extra="forbid")
 
     category: Optional[str] = None
     brand: Optional[str] = None
@@ -134,6 +160,8 @@ class QueryFilters(BaseModel):
 class FeedbackSignal(BaseModel):
     """Structured preference/feedback extracted for Manager -> Feedback Agent."""
 
+    model_config = ConfigDict(extra="forbid")
+
     sentiment: SentimentType = "neutral"
     target_item_ids: list[str] = Field(default_factory=list)
     target_item_names: list[str] = Field(default_factory=list)
@@ -152,6 +180,8 @@ class FeedbackSignal(BaseModel):
 class ReferenceResolution(BaseModel):
     """Coreference resolution across prior turns and shown recommendations."""
 
+    model_config = ConfigDict(extra="forbid")
+
     is_followup: bool = False
     resolved_item_ids: list[str] = Field(default_factory=list)
     resolved_item_names: list[str] = Field(default_factory=list)
@@ -161,13 +191,11 @@ class ReferenceResolution(BaseModel):
 class InterpretedRequest(BaseModel):
     """Normalized request produced by Interpreter and consumed by Manager."""
 
+    model_config = ConfigDict(extra="forbid")
+
     raw_query: str = Field(description="Original unmodified user message.")
-    intent: IntentType = Field(
-        description="Primary intent of the user turn."
-    )
-    language: LanguageCode = Field(
-        description="Language of the user's message: 'vi' or 'en'."
-    )
+    intent: IntentType = Field(description="Primary intent of the user turn.")
+    language: LanguageCode = Field(description="Language of the user's message: 'vi' or 'en'.")
     search_query: str = Field(
         description=(
             "Clean retrieval query in the catalog language (defaults to 'vi'). "
@@ -186,7 +214,7 @@ class InterpretedRequest(BaseModel):
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)
     reasoning_summary: str = Field(
         default="",
-        description="Brief 1-sentence rationale for Manager/Reflector observability.",
+        description="Brief 1-sentence rationale in the user's language for Manager/Reflector.",
     )
     used_fallback: bool = False
     fallback_reason: Optional[str] = None
@@ -202,9 +230,47 @@ class InterpretedRequest(BaseModel):
 class InterpreterInput(BaseModel):
     """Input envelope passed into InterpreterAgent.run()."""
 
+    model_config = ConfigDict(extra="forbid")
+
     user_message: str
     user_id: Optional[str] = None
     session_id: Optional[str] = None
     chat_history: list[ChatMessage] = Field(default_factory=list)
     last_recommended_items: list[dict[str, Any]] = Field(default_factory=list)
     domain_context: DomainContext = Field(default_factory=DomainContext)
+
+
+class RunInfo(BaseModel):
+    """Execution telemetry matching AgentHarness conventions (agents/item/schemas.py)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: TerminationReason
+    detail: str = ""
+    steps: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    verify_failures: int = 0
+    elapsed_s: float = 0.0
+    trace_path: str = ""
+    run_id: str = ""
+
+    @property
+    def completed(self) -> bool:
+        return self.reason in (
+            TerminationReason.COMPLETED,
+            TerminationReason.SHORT_CIRCUITED,
+        )
+
+
+class InterpreterResult(BaseModel):
+    """Full harness envelope combining run telemetry with InterpretedRequest."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run: RunInfo
+    request: InterpretedRequest
+
+    @property
+    def completed(self) -> bool:
+        return self.run.completed

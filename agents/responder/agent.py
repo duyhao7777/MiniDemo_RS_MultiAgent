@@ -1,81 +1,66 @@
-"""Responder agent implementation with grounding verification and deterministic fallbacks."""
+"""High-level ResponderAgent facade matching agents/item/agent.py conventions."""
 
 from __future__ import annotations
 
-import json
-import logging
-import re
 from typing import Any, Optional
 
-from langchain_core.language_models.chat_models import BaseChatModel
-from pydantic import ValidationError
-
-from .llm import build_gemini_chat_model
-from .prompts import build_responder_messages
-from .rules import (
-    SIMPLE_ZERO_LLM_MODES,
+from .completion import verify_grounding
+from .config import Config
+from .guardrails import (
+    Guardrails,
     build_deterministic_output,
     default_followups,
     determine_mode,
-    extract_mentioned_item_ids,
-    is_transient_error,
-    verify_grounding,
 )
+from .harness import ResponderHarness
+from .model import build_model
 from .schemas import (
     DraftedResponse,
     LanguageCode,
     RecommendedItem,
     ResponderInput,
     ResponderOutput,
+    ResponderResult,
     ResponseMode,
 )
 
-logger = logging.getLogger(__name__)
-
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
-
-
-def _extract_json_object(raw_text: str) -> str:
-    text = raw_text.strip()
-    fence_match = _JSON_FENCE_RE.search(text)
-    if fence_match:
-        return fence_match.group(1)
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        return text[start : end + 1]
-    return text
-
-
-def _message_content_to_text(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for chunk in content:
-            if isinstance(chunk, str):
-                parts.append(chunk)
-            elif isinstance(chunk, dict) and "text" in chunk:
-                parts.append(str(chunk["text"]))
-        return "\n".join(parts)
-    return str(content)
-
 
 class ResponderAgent:
-    """Synthesizes Manager outputs into natural, strictly grounded user responses."""
+    """Facade wrapping ResponderHarness (Model + Guardrails + Grounding Loop + Tracing)."""
 
     def __init__(
         self,
-        llm: Optional[BaseChatModel] = None,
+        llm: Any | None = None,
         *,
-        history_window: int = 4,
-        structured_method: str = "json_schema",
+        config: Config | None = None,
+        guardrails: Guardrails | None = None,
+        history_window: Optional[int] = None,
+        structured_method: Optional[str] = None,
         use_llm_for_simple_modes: bool = False,
     ) -> None:
+        self.config = config or Config()
         self.llm = llm
-        self.history_window = history_window
-        self.structured_method = structured_method
+        self.history_window = (
+            history_window if history_window is not None else self.config.history_window
+        )
+        self.structured_method = structured_method or self.config.structured_method
         self.use_llm_for_simple_modes = use_llm_for_simple_modes
+        self.guardrails = guardrails or Guardrails(
+            use_llm_for_simple_modes=use_llm_for_simple_modes
+        )
+        self._harness: Optional[ResponderHarness] = (
+            self._make_harness(llm) if llm is not None else None
+        )
+
+    def _make_harness(self, model: Any) -> ResponderHarness:
+        return ResponderHarness(
+            model=model,
+            config=self.config,
+            guardrails=self.guardrails,
+            history_window=self.history_window,
+            structured_method=self.structured_method,
+            use_llm_for_simple_modes=self.use_llm_for_simple_modes,
+        )
 
     @classmethod
     def from_env(
@@ -86,23 +71,41 @@ class ResponderAgent:
         temperature: Optional[float] = None,
         reasoning_effort: Optional[str] = None,
         use_llm_for_simple_modes: bool = False,
+        echo_trace: bool = False,
+        enable_trace: bool = True,
     ) -> "ResponderAgent":
-        """Instantiate ResponderAgent configured for Gemini via OpenAI-compatible env vars."""
-        llm = build_gemini_chat_model(
-            model=model,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
+        """Instantiate ResponderAgent from environment variables (.env)."""
+        base = Config()
+        cfg = Config(
+            provider=base.provider,
+            model=model or base.model,
+            api_key=base.api_key,
+            base_url=base.base_url,
+            temperature=temperature if temperature is not None else base.temperature,
+            reasoning_effort=(
+                reasoning_effort if reasoning_effort is not None else base.reasoning_effort
+            ),
+            timeout_s=base.timeout_s,
+            max_retries=base.max_retries,
+            history_window=history_window,
+            use_llm_for_simple_modes=use_llm_for_simple_modes,
+            echo_trace=echo_trace,
+            enable_trace=enable_trace,
         )
+        llm = build_model(cfg)
         return cls(
             llm=llm,
+            config=cfg,
             history_window=history_window,
             use_llm_for_simple_modes=use_llm_for_simple_modes,
         )
 
-    def _get_llm(self) -> BaseChatModel:
-        if self.llm is None:
-            self.llm = build_gemini_chat_model()
-        return self.llm
+    def _get_harness(self) -> ResponderHarness:
+        if self._harness is None:
+            if self.llm is None:
+                self.llm = build_model(self.config)
+            self._harness = self._make_harness(self.llm)
+        return self._harness
 
     def _determine_mode(self, inp: ResponderInput) -> ResponseMode:
         return determine_mode(inp)
@@ -119,91 +122,31 @@ class ResponderAgent:
         fallback_reason: Optional[str] = None,
     ) -> ResponderOutput:
         return build_deterministic_output(
-            inp,
-            mode,
-            used_fallback=used_fallback,
-            fallback_reason=fallback_reason,
+            inp, mode, used_fallback=used_fallback, fallback_reason=fallback_reason
         )
 
-    def _invoke_llm(self, inp: ResponderInput, mode: ResponseMode) -> DraftedResponse:
-        llm = self._get_llm()
-        messages = build_responder_messages(inp, mode, history_window=self.history_window)
-
-        # Strategy 1: Native structured output
-        try:
-            structured_llm = llm.with_structured_output(
-                DraftedResponse,
-                method=self.structured_method,
-            )
-            parsed = structured_llm.invoke(messages)
-            if isinstance(parsed, DraftedResponse):
-                return parsed
-            if isinstance(parsed, dict):
-                return DraftedResponse.model_validate(parsed)
-        except Exception as exc:
-            if is_transient_error(exc):
-                logger.warning(
-                    "Responder transient error (%s); skipping raw retry to avoid double wait.",
-                    exc,
-                )
-                raise
-            logger.warning(
-                "Responder structured output (%s) failed, retrying raw invoke: %s",
-                self.structured_method,
-                exc,
-            )
-
-        # Strategy 2: Raw invoke -> JSON extraction -> fallback to plain text message
-        raw_response = llm.invoke(messages)
-        raw_text = _message_content_to_text(getattr(raw_response, "content", raw_response)).strip()
-        json_payload = _extract_json_object(raw_text)
-        try:
-            return DraftedResponse.model_validate_json(json_payload)
-        except (ValidationError, ValueError):
-            try:
-                data = json.loads(json_payload)
-                if isinstance(data, dict) and data.get("message"):
-                    return DraftedResponse.model_validate(data)
-            except Exception:
-                pass
-            if not raw_text:
-                raise ValueError("Responder LLM returned empty content.")
-            return DraftedResponse(
-                message=raw_text,
-                referenced_item_ids=extract_mentioned_item_ids(
-                    raw_text, inp.recommended_items
-                ),
-                suggested_followups=default_followups(mode, inp.language),
-            )
-
     def _verify_grounding(
-        self,
-        draft: DraftedResponse,
-        inp: ResponderInput,
-        mode: ResponseMode,
+        self, draft: DraftedResponse, inp: ResponderInput, mode: ResponseMode
     ) -> ResponderOutput:
         return verify_grounding(draft, inp, mode)
 
+    def run_with_trace(self, inp: ResponderInput) -> ResponderResult:
+        """Execute full Agent Harness and return ``ResponderResult(run, output)``."""
+        decision = self.guardrails.check(inp)
+        if not decision.allowed and decision.short_circuit is not None:
+            return ResponderHarness(
+                model=self.llm,
+                config=self.config,
+                guardrails=self.guardrails,
+                history_window=self.history_window,
+                structured_method=self.structured_method,
+                use_llm_for_simple_modes=self.use_llm_for_simple_modes,
+            ).run(inp)
+        return self._get_harness().run(inp)
+
     def run(self, inp: ResponderInput) -> ResponderOutput:
-        """Turn a ResponderInput from Manager into a grounded ResponderOutput."""
-        mode = self._determine_mode(inp)
-
-        if mode in SIMPLE_ZERO_LLM_MODES and not self.use_llm_for_simple_modes:
-            return self._build_deterministic_output(inp, mode)
-
-        try:
-            draft = self._invoke_llm(inp, mode)
-            if not draft.message.strip():
-                raise ValueError("DraftedResponse.message is empty.")
-            return self._verify_grounding(draft, inp, mode)
-        except Exception as exc:
-            logger.exception("ResponderAgent failed; returning deterministic fallback.")
-            return self._build_deterministic_output(
-                inp,
-                mode,
-                used_fallback=True,
-                fallback_reason=f"{type(exc).__name__}: {exc}",
-            )
+        """Synthesize a ResponderInput into a grounded ResponderOutput."""
+        return self.run_with_trace(inp).output
 
     def respond(
         self,
@@ -214,7 +157,6 @@ class ResponderAgent:
         recommended_items: Optional[list[RecommendedItem | dict[str, Any]]] = None,
         **kwargs: Any,
     ) -> ResponderOutput:
-        """Convenience wrapper around ``run()`` accepting dict or model items."""
         parsed_items = [
             item if isinstance(item, RecommendedItem) else RecommendedItem.model_validate(item)
             for item in (recommended_items or [])
@@ -227,3 +169,25 @@ class ResponderAgent:
             **kwargs,
         )
         return self.run(inp)
+
+    def respond_with_trace(
+        self,
+        *,
+        user_query: str,
+        intent: str = "recommend",
+        language: LanguageCode = "vi",
+        recommended_items: Optional[list[RecommendedItem | dict[str, Any]]] = None,
+        **kwargs: Any,
+    ) -> ResponderResult:
+        parsed_items = [
+            item if isinstance(item, RecommendedItem) else RecommendedItem.model_validate(item)
+            for item in (recommended_items or [])
+        ]
+        inp = ResponderInput(
+            user_query=user_query,
+            intent=intent,
+            language=language,
+            recommended_items=parsed_items,
+            **kwargs,
+        )
+        return self.run_with_trace(inp)

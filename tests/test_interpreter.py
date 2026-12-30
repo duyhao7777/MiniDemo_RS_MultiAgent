@@ -102,7 +102,7 @@ def test_recommend_sanitizes_filters_and_defaults() -> None:
     assert result.rewritten_query == "Tìm kem dưỡng da dầu dưới 50 USD"
     assert result.filters.price_min == 20.0
     assert result.filters.price_max == 50.0
-    assert result.filters.currency == "USD"
+    assert result.filters.currency == ALL_BEAUTY_DOMAIN.default_currency
     assert result.filters.min_rating == 5.0
     assert result.filters.top_k == ALL_BEAUTY_DOMAIN.max_top_k
     assert result.filters.include_features == ["Oily Skin", "lightweight"]

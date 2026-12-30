@@ -1,0 +1,4 @@
+{"ts": "2026-12-30T09:56:49.882+00:00", "event": "run_start", "run_id": "20261230-165649-53c125", "model": "gemini-3.5-flash-lite", "mode": "recommendation", "language": "vi", "items_count": 2}
+{"ts": "2026-12-30T09:56:49.883+00:00", "event": "model_call", "step": 1, "mode": "recommendation", "message_count": 2}
+{"ts": "2026-12-30T09:56:49.884+00:00", "event": "error", "step": 1, "where": "model_call", "error": "RuntimeError: Error code: 503 - Service Unavailable"}
+{"ts": "2026-12-30T09:56:49.884+00:00", "event": "run_end", "reason": "fallback", "detail": "RuntimeError: Error code: 503 - Service Unavailable", "mode": "recommendation", "steps": 1, "input_tokens": 0, "output_tokens": 0, "verify_failures": 0, "elapsed_s": 0.002, "grounding_verified": true, "ungrounded_item_ids": [], "used_fallback": true}

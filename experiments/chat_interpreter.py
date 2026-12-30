@@ -16,13 +16,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from agents.interpreter import (
     ALL_BEAUTY_DOMAIN,
-    DEFAULT_GEMINI_BASE_URL,
-    DEFAULT_GEMINI_MODEL,
     ChatMessage,
+    Config,
     DomainContext,
     InterpreterAgent,
 )
-from agents.interpreter.llm import load_agent_env
 from experiments.mock_conversations import MOCK_CATALOG, get_items_by_ids
 
 
@@ -112,22 +110,10 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    load_agent_env()
-    active_model = (
-        args.model
-        or os.getenv("INTERPRETER_MODEL")
-        or os.getenv("GEMINI_MODEL")
-        or os.getenv("OPENAI_MODEL")
-        or os.getenv("MODEL")
-        or DEFAULT_GEMINI_MODEL
-    )
-    active_reasoning = args.reasoning_effort or os.getenv("INTERPRETER_REASONING_EFFORT", "low")
-    active_base_url = (
-        os.getenv("GEMINI_BASE_URL")
-        or os.getenv("OPENAI_BASE_URL")
-        or os.getenv("BASE_URL")
-        or DEFAULT_GEMINI_BASE_URL
-    )
+    cfg = Config()
+    active_model = args.model or cfg.model
+    active_reasoning = args.reasoning_effort or cfg.reasoning_effort or "default"
+    active_base_url = cfg.base_url
     domain = DomainContext() if args.generic_domain else ALL_BEAUTY_DOMAIN
 
     print("=" * 72)

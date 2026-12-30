@@ -16,12 +16,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from agents.interpreter import (
     ALL_BEAUTY_DOMAIN,
-    DEFAULT_GEMINI_MODEL,
+    Config as InterpreterConfig,
     InterpreterAgent,
     make_interpreter_node,
 )
-from agents.interpreter.llm import load_agent_env
-from agents.responder import ResponderAgent, make_responder_node
+from agents.responder import Config as ResponderConfig, ResponderAgent, make_responder_node
 from experiments.mock_conversations import MOCK_CATALOG, get_items_by_ids
 
 
@@ -165,21 +164,8 @@ def main() -> None:
     parser.add_argument("--compact", action="store_true", help="Compact Interpreter JSON output.")
     args = parser.parse_args()
 
-    load_agent_env()
-    interp_model = (
-        args.model
-        or os.getenv("INTERPRETER_MODEL")
-        or os.getenv("GEMINI_MODEL")
-        or os.getenv("MODEL")
-        or DEFAULT_GEMINI_MODEL
-    )
-    resp_model = (
-        args.model
-        or os.getenv("RESPONDER_MODEL")
-        or os.getenv("GEMINI_MODEL")
-        or os.getenv("MODEL")
-        or DEFAULT_GEMINI_MODEL
-    )
+    interp_model = args.model or InterpreterConfig().model
+    resp_model = args.model or ResponderConfig().model
 
     interpreter = InterpreterAgent.from_env(default_domain=ALL_BEAUTY_DOMAIN, model=args.model)
     responder = ResponderAgent.from_env(model=args.model)
