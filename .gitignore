@@ -5,3 +5,5 @@ __pycache__/
 *.py[cod]
 .coverage
 .DS_Store
+agents/item/workspace/
+agents/item/.runs/
